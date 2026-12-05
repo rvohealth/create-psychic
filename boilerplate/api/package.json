@@ -21,6 +21,7 @@
     "psy": "tsx src/conf/system/cli.ts",
     "psy:js": "node ./dist/src/conf/system/cli.js",
     "uspec": "{{PM}} psy db:integrity-check && cross-env APP_NAME=$npm_package_name APP_VERSION=$npm_package_version vitest --config ./spec/unit/vite.config.ts",
+    "uspec:doctor": "{{PM}} psy db:integrity-check && cross-env APP_NAME=$npm_package_name APP_VERSION=$npm_package_version vitest doctor --config ./spec/unit/vite.config.ts",
     "uspec:js": "cross-env APP_NAME=$npm_package_name APP_VERSION=$npm_package_version {{PM}} build:spec && cd ./dist && vitest --config ./spec/unit/vite.config.js",
     "fspec": "{{PM}} psy db:integrity-check && cross-env APP_NAME=$npm_package_name APP_VERSION=$npm_package_version vitest --config ./spec/features/vite.config.ts",
     "fspec:js": "cross-env APP_NAME=$npm_package_name APP_VERSION=$npm_package_version {{PM}} build:spec && vitest --root ./dist --config ./spec/features/vite.config.js",
@@ -69,8 +70,8 @@
     "@pollyjs/adapter-node-http": "^6.0.6",
     "@pollyjs/core": "^6.0.6",
     "@pollyjs/persister-fs": "^6.0.6",
-    "@rvoh/dream-spec-helpers": "^2.5.0",
-    "@rvoh/psychic-spec-helpers": "^3.6.0",
+    "@rvoh/dream-spec-helpers": "^2.6.0",
+    "@rvoh/psychic-spec-helpers": "^3.8.0",
     "@types/koa": "^3.0.3",
     "@types/koa-conditional-get": "^2.0.3",
     "@types/koa__cors": "^5.0.1",
@@ -80,6 +81,7 @@
     "@types/supertest": "^7.2.0",
     "@typescript-eslint/eslint-plugin": "^8.70.0",
     "@typescript-eslint/parser": "^8.70.0",
+    "@vitest/eslint-plugin": "1.6.27",
     "cross-env": "^10.1.0",
     "eslint": "^10.10.0",
     "express": "4.22.3",
@@ -94,6 +96,6 @@
     "@babel/plugin-proposal-decorators": "^7.25.0",
     "@rolldown/plugin-babel": "^0.2.0",
     "vite": "^8.3.0",
-    "vitest": "^4.1.11"
+    "vitest": "^5.1.2"
   }
 }

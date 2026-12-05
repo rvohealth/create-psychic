@@ -45,6 +45,30 @@ describe('spec/features/setup/hooks.ts in a generated app', () => {
         const hooks = await buildFeatureSpecHooks({ websockets })
         expect(hooks).not.toMatch(/<[A-Z_]+>/)
       })
+
+      // Feature spec files share one process (isolate: false), and Vitest evaluates the hooks
+      // again for each file, so the app and its servers start once, guarded on globalThis, and
+      // are never stopped per file: a stop closes the database connections later files use, and
+      // every start adds SIGINT/SIGTERM listeners to the process.
+      it('starts the app and its servers once per process and never stops them per file', async () => {
+        const hooks = await buildFeatureSpecHooks({ websockets })
+        expect(hooks).toContain('Symbol.for(')
+        expect(hooks).toContain('await (processState[APP_AND_SERVERS] ??= startAppAndServers())')
+        expect(hooks.indexOf('async function startAppAndServers()')).toBeGreaterThan(-1)
+        expect(hooks.indexOf('async function startAppAndServers()')).toBeLessThan(hooks.indexOf('beforeAll('))
+        expect(hooks).not.toContain('server.stop()')
+        expect(hooks).not.toContain('cable.stop()')
+        expect(hooks).not.toContain('cable?.stop()')
+      })
+
+      // Each spec file gets a page in a fresh browser context of the browser the process
+      // shares, and closes that context when it ends, leaving the browser for the next file.
+      it("closes only this file's browser context in afterAll", async () => {
+        const hooks = await buildFeatureSpecHooks({ websockets })
+        const afterAll = hooks.slice(hooks.indexOf('\nafterAll('))
+        expect(afterAll).toMatch(/^ {2}await filePage\?\.browserContext\(\)\.close\(\)$/m)
+        expect(afterAll).not.toContain('browser().close()')
+      })
     })
   }
 
@@ -52,37 +76,20 @@ describe('spec/features/setup/hooks.ts in a generated app', () => {
     // Dream gives each spec worker its own test database, and in test websockets use
     // the in-process adapter, so the websocket server must run in the spec worker,
     // started after the api server on the port src/ws.ts uses under test.
-    it('starts a live websocket server in beforeAll, after the api server', async () => {
+    it('starts a live websocket server with the app, after the api server', async () => {
       const hooks = await buildFeatureSpecHooks({ websockets: true })
       expect(hooks).toMatch(/^import \{ Cable \} from '@rvoh\/psychic-websockets'$/m)
       expect(hooks).toMatch(/^import AppEnv from '#conf\/AppEnv\.js'$/m)
-      expect(hooks).toMatch(/^let cable: Cable$/m)
-      const serverStartIndex = hooks.indexOf('  await server.start(')
-      const cableNewIndex = hooks.indexOf('\n  cable = new Cable()\n')
+      expect(hooks).not.toMatch(/\blet cable\b/)
+      const startAppAndServersIndex = hooks.indexOf('async function startAppAndServers()')
+      const serverStartIndex = hooks.indexOf('  await new PsychicServer().start(')
       const cableStartIndex = hooks.indexOf(
-        "\n  await cable.start(AppEnv.integer('WS_PORT', { optional: true }) || 8889)\n",
+        "\n  await new Cable().start(AppEnv.integer('WS_PORT', { optional: true }) || 8889)\n}\n",
       )
-      expect(serverStartIndex).toBeGreaterThan(-1)
-      expect(cableNewIndex).toBeGreaterThan(serverStartIndex)
-      expect(cableStartIndex).toBeGreaterThan(cableNewIndex)
-      expect(cableStartIndex).toBeLessThan(hooks.indexOf('beforeEach('))
-    })
-
-    // Stopping the websocket server before the api server means a failing
-    // `server.stop()` cannot leave its fixed port taken when the next spec file
-    // starts its own, and the `finally` stops the api server even if the
-    // websocket server's stop throws.
-    it('stops the websocket server before the api server, which stops even if that throws', async () => {
-      const hooks = await buildFeatureSpecHooks({ websockets: true })
-      const afterAll = hooks.slice(hooks.indexOf('afterAll('))
-      expect(afterAll).toContain(
-        `\
-  try {
-    await cable?.stop()
-  } finally {
-    await server.stop()
-  }`,
-      )
+      expect(startAppAndServersIndex).toBeGreaterThan(-1)
+      expect(serverStartIndex).toBeGreaterThan(startAppAndServersIndex)
+      expect(cableStartIndex).toBeGreaterThan(serverStartIndex)
+      expect(cableStartIndex).toBeLessThan(hooks.indexOf('beforeAll('))
     })
   })
 
@@ -95,7 +102,6 @@ describe('spec/features/setup/hooks.ts in a generated app', () => {
       expect(hooks).not.toMatch(/cable/i)
       expect(hooks).not.toContain('AppEnv')
       expect(hooks).not.toContain('WS_PORT')
-      expect(hooks).toMatch(/^afterAll\(async \(\) => \{\n {2}await server\.stop\(\)\n\}\)$/m)
     })
   })
 })
