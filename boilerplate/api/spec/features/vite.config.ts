@@ -22,6 +22,14 @@ export default defineConfig({
     fileParallelism: false,
     maxConcurrency: 1,
     maxWorkers: 1,
+    // Spec files share one process: the app, its servers and the browser start once a run
+    // (spec/features/setup/hooks.ts), and each file gets a page in a fresh browser context
+    // (spec/features/setup/getPage.ts). A spec file must put back anything it changes outside its tests.
+    // To give every spec file its own process again, delete this line.
+    isolate: false,
+    // Spec files run in a new order each time. To repeat a run's order, pass
+    // --sequence.seed=<the seed it printed>.
+    sequence: { shuffle: { files: true } },
     watch: false,
     mockReset: true,
     clearMocks: true,

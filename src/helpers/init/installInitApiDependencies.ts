@@ -20,7 +20,9 @@ export default async function installInitApiDependencies(options: InitPsychicApp
     'tsx',
     'tsx',
     'typescript-eslint',
-    'vitest@^4.1.11',
+    // Vitest 5 made vite a peer dependency, and yarn does not install peers
+    'vite@^8.3.0',
+    'vitest@^5.1.2',
   ]
   const psychicDevDeps = [
     '@pollyjs/adapter-fetch',

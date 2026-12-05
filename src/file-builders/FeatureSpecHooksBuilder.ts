@@ -14,9 +14,7 @@ export default class FeatureSpecHooksBuilder {
 
     return contents
       .replace('<WEBSOCKETS_IMPORTS>', websocketsImports(options))
-      .replace('<WEBSOCKETS_DECLARATION>', websocketsDeclaration(options))
       .replace('<WEBSOCKETS_START>', websocketsStart(options))
-      .replace('<STOP_SERVERS>', stopServers(options))
   }
 }
 
@@ -26,13 +24,6 @@ function websocketsImports(options: NewPsychicAppCliOptions) {
   return `
 import { Cable } from '@rvoh/psychic-websockets'
 import AppEnv from '#conf/AppEnv.js'`
-}
-
-function websocketsDeclaration(options: NewPsychicAppCliOptions) {
-  if (!options.websockets) return ''
-
-  return `
-let cable: Cable`
 }
 
 function websocketsStart(options: NewPsychicAppCliOptions) {
@@ -56,20 +47,5 @@ function websocketsStart(options: NewPsychicAppCliOptions) {
    * (ws:dev uses 8888). A WS_PORT exported in your shell reaches both, so
    * while a ws:dev started from that shell runs, this server cannot start.
    */
-  cable = new Cable()
-  await cable.start(AppEnv.integer('WS_PORT', { optional: true }) || 8889)`
-}
-
-function stopServers(options: NewPsychicAppCliOptions) {
-  if (!options.websockets) return '  await server.stop()'
-
-  return `\
-  // the websocket server stops first, so a failing server.stop() cannot leave
-  // its fixed port taken when the next spec file starts one, and server.stop()
-  // runs even if cable.stop() throws, so the api server's port is freed too
-  try {
-    await cable?.stop()
-  } finally {
-    await server.stop()
-  }`
+  await new Cable().start(AppEnv.integer('WS_PORT', { optional: true }) || 8889)`
 }
