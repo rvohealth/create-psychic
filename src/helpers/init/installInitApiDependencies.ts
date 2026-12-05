@@ -7,7 +7,10 @@ export default async function installInitApiDependencies(options: InitPsychicApp
   const baseDevDeps = [
     '@eslint/js',
     '@rvoh/dream-spec-helpers',
-    '@types/node',
+    // Vitest 5 declares an optional peer @types/node ^22 || >=24, and npm fails the install
+    // when the app keeps an older range (create-next-app writes ^20), since naming a package
+    // with no range keeps the app's existing range. The range is the one the template installs.
+    '@types/node@^26.6.3',
     '@types/pg',
     '@types/supertest',
     '@typescript-eslint/eslint-plugin',

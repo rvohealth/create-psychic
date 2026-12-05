@@ -18,4 +18,13 @@ describe('installInitApiDependencies', () => {
 
     expect(vi.mocked(sspawn)).toHaveBeenNthCalledWith(2, expect.stringMatching(/ vite@\^8\.3\.0 /))
   })
+
+  // Vitest 5 declares an optional peer @types/node ^22 || >=24. Named with no range, npm keeps
+  // an app's older range (create-next-app writes ^20) and fails the install with ERESOLVE.
+  // The range is the one the template installs.
+  it('installs an @types/node range that Vitest accepts', async () => {
+    await installInitApiDependencies(initPsychicAppDefaults())
+
+    expect(vi.mocked(sspawn)).toHaveBeenNthCalledWith(2, expect.stringMatching(/ @types\/node@\^26\.6\.3 /))
+  })
 })
