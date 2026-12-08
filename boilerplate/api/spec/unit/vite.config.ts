@@ -31,7 +31,6 @@ export default defineConfig({
     mockReset: true,
     clearMocks: true,
     restoreMocks: true,
-    // if a spec uses vi.stubGlobal or vi.stubEnv, also set unstubGlobals: true and unstubEnvs: true
     printConsoleTrace: true,
     hookTimeout: 20000,
     testTimeout: 20000,
@@ -49,8 +48,10 @@ export default defineConfig({
         test: {
           name: 'unit',
           // Spec files share a process instead of starting one each, which makes the suite much faster.
-          // A spec file must then put back anything it changes outside its tests (env vars, globals,
-          // fake timers). To give every spec file its own process again, delete this line.
+          // spec/unit/setup/hooks.ts undoes vi.stubGlobal, vi.stubEnv and fake timers after every
+          // example; a spec file must put back anything else it changes outside its tests (an env var set
+          // directly on process.env, module state). To give every spec file its own process again,
+          // delete this line.
           isolate: false,
           exclude: [...configDefaults.exclude, ISOLATED_SPECS],
         },
