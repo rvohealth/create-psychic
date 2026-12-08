@@ -9,6 +9,7 @@ import { providePuppeteerViteMatchers, resetBrowserState } from '@rvoh/psychic-s
 import { Cable } from '@rvoh/psychic-websockets'
 import AppEnv from '#conf/AppEnv.js'
 import getPage from '#spec/features/setup/getPage.js'
+import { Page } from 'puppeteer'
 
 provideDreamViteMatchers(Dream)
 providePuppeteerViteMatchers()
@@ -16,10 +17,16 @@ providePuppeteerViteMatchers()
 // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-explicit-any
 ;(global as any).context = describe
 
-let server: PsychicServer
-let cable: Cable
+// Feature spec files share one process (isolate: false in spec/features/vite.config.ts), and Vitest runs
+// this file again before each of them, so the app and its servers start once per process: the first file
+// starts them and every later file awaits the same promise, kept on globalThis because this file's own
+// variables start over for each spec file. The servers are never stopped between files: stopping closes
+// the database connections later files still use, and every start adds SIGINT/SIGTERM listeners to the
+// process. They end with the process.
+const APP_AND_SERVERS = Symbol.for('spec:featureAppAndServers')
+const processState = globalThis as typeof globalThis & { [APP_AND_SERVERS]?: Promise<void> }
 
-beforeAll(async () => {
+async function startAppAndServers() {
   /*
    * initialize psychic
    *
@@ -34,8 +41,7 @@ beforeAll(async () => {
    * start your api server, so that your frontend client can drive through
    * it at http://localhost:7778
    */
-  server = new PsychicServer()
-  await server.start(parseInt(process.env.DEV_SERVER_PORT || '7778'))
+  await new PsychicServer().start(parseInt(process.env.DEV_SERVER_PORT || '7778'))
 
   /*
    * start websocket server
@@ -53,20 +59,24 @@ beforeAll(async () => {
    * (ws:dev uses 8888). A WS_PORT exported in your shell reaches both, so
    * while a ws:dev started from that shell runs, this server cannot start.
    */
-  cable = new Cable()
-  await cable.start(AppEnv.integer('WS_PORT', { optional: true }) || 8889)
+  await new Cable().start(AppEnv.integer('WS_PORT', { optional: true }) || 8889)
+}
+
+// this file's page: a page in a fresh browser context of the browser the process shares
+let filePage: Page | undefined
+
+beforeAll(async () => {
+  await (processState[APP_AND_SERVERS] ??= startAppAndServers())
 
   /*
-   * Launch a web browser
+   * Open this file's page
    *
-   * User puppeteer to launch a headless (or not, if you specify HEADLESS=0)
-   * browser to drive through your front end client applications.
+   * A page in a fresh browser context of the browser this process shares
+   * (getPage.ts), so what an earlier spec file left in the browser cannot
+   * reach it. Use HEADLESS=0 to watch it.
    */
-  // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-explicit-any
-  if (!(global as any).page) {
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-explicit-any
-    ;(global as any).page = await getPage()
-  }
+  filePage = await getPage()
+  ;(globalThis as { page?: Page }).page = filePage
 })
 
 beforeEach(async () => {
@@ -86,7 +96,7 @@ afterEach(async ctx => {
     await page.screenshot({ path: `${SCREENSHOT_DIR}/${name}.png`, fullPage: true })
   }
 
-  // Reset the shared browser between specs: on Firefox (launchPage's default)
+  // Reset the shared browser between specs: on Firefox (newPageInSharedBrowser's default)
   // it waits up to 2 seconds for in-flight requests to get their responses,
   // and it clears localStorage/sessionStorage and cookies, then navigates to
   // about:blank. That navigation aborts a request only in the browser; its
@@ -98,12 +108,16 @@ afterEach(async ctx => {
 })
 
 afterAll(async () => {
-  // the websocket server stops first, so a failing server.stop() cannot leave
-  // its fixed port taken when the next spec file starts one, and server.stop()
-  // runs even if cable.stop() throws, so the api server's port is freed too
-  try {
-    await cable?.stop()
-  } finally {
-    await server.stop()
-  }
+  // close this file's browser context; the browser stays open for the next spec file
+  await filePage?.browserContext().close()
+})
+
+// After every spec example, undo vi.stubGlobal, vi.stubEnv and fake timers, which no config option fully
+// undoes: unstubGlobals and unstubEnvs clear stubs only before the next example, so with isolate: false
+// the next spec file's imports and beforeAll would still see the last example's, and nothing turns fake
+// timers off. Stub, and turn on fake timers, in beforeEach or the example itself, not in beforeAll.
+afterEach(() => {
+  vi.unstubAllGlobals()
+  vi.unstubAllEnvs()
+  vi.useRealTimers()
 })

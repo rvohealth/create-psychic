@@ -17,7 +17,7 @@ describe('FeatureSpecHooksBuilder', () => {
 
   describe('.build', () => {
     context('without websockets', () => {
-      it('starts and stops only the api server', async () => {
+      it('starts only the api server, once per process', async () => {
         const res = await FeatureSpecHooksBuilder.build({ ...baseOptions })
 
         await expectToMatchFixture('expected-files/spec/features/setup/hooks-basic.ts', res)
@@ -25,7 +25,7 @@ describe('FeatureSpecHooksBuilder', () => {
     })
 
     context('with websockets', () => {
-      it('also starts a websocket server after the api server and stops it first', async () => {
+      it('also starts a websocket server, after the api server', async () => {
         const res = await FeatureSpecHooksBuilder.build({ ...baseOptions, websockets: true })
 
         await expectToMatchFixture('expected-files/spec/features/setup/hooks-with-websockets.ts', res)

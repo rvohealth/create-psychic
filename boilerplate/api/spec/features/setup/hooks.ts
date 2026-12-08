@@ -7,6 +7,7 @@ import { cleanTestDb, provideDreamViteMatchers } from '@rvoh/dream-spec-helpers'
 import { PsychicServer } from '@rvoh/psychic'
 import { providePuppeteerViteMatchers, resetBrowserState } from '@rvoh/psychic-spec-helpers'<WEBSOCKETS_IMPORTS>
 import getPage from '#spec/features/setup/getPage.js'
+import { Page } from 'puppeteer'
 
 provideDreamViteMatchers(Dream)
 providePuppeteerViteMatchers()
@@ -14,9 +15,16 @@ providePuppeteerViteMatchers()
 // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-explicit-any
 ;(global as any).context = describe
 
-let server: PsychicServer<WEBSOCKETS_DECLARATION>
+// Feature spec files share one process (isolate: false in spec/features/vite.config.ts), and Vitest runs
+// this file again before each of them, so the app and its servers start once per process: the first file
+// starts them and every later file awaits the same promise, kept on globalThis because this file's own
+// variables start over for each spec file. The servers are never stopped between files: stopping closes
+// the database connections later files still use, and every start adds SIGINT/SIGTERM listeners to the
+// process. They end with the process.
+const APP_AND_SERVERS = Symbol.for('spec:featureAppAndServers')
+const processState = globalThis as typeof globalThis & { [APP_AND_SERVERS]?: Promise<void> }
 
-beforeAll(async () => {
+async function startAppAndServers() {
   /*
    * initialize psychic
    *
@@ -31,20 +39,24 @@ beforeAll(async () => {
    * start your api server, so that your frontend client can drive through
    * it at http://localhost:7778
    */
-  server = new PsychicServer()
-  await server.start(parseInt(process.env.DEV_SERVER_PORT || '7778'))<WEBSOCKETS_START>
+  await new PsychicServer().start(parseInt(process.env.DEV_SERVER_PORT || '7778'))<WEBSOCKETS_START>
+}
+
+// this file's page: a page in a fresh browser context of the browser the process shares
+let filePage: Page | undefined
+
+beforeAll(async () => {
+  await (processState[APP_AND_SERVERS] ??= startAppAndServers())
 
   /*
-   * Launch a web browser
+   * Open this file's page
    *
-   * User puppeteer to launch a headless (or not, if you specify HEADLESS=0)
-   * browser to drive through your front end client applications.
+   * A page in a fresh browser context of the browser this process shares
+   * (getPage.ts), so what an earlier spec file left in the browser cannot
+   * reach it. Use HEADLESS=0 to watch it.
    */
-  // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-explicit-any
-  if (!(global as any).page) {
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-explicit-any
-    ;(global as any).page = await getPage()
-  }
+  filePage = await getPage()
+  ;(globalThis as { page?: Page }).page = filePage
 })
 
 beforeEach(async () => {
@@ -64,7 +76,7 @@ afterEach(async ctx => {
     await page.screenshot({ path: `${SCREENSHOT_DIR}/${name}.png`, fullPage: true })
   }
 
-  // Reset the shared browser between specs: on Firefox (launchPage's default)
+  // Reset the shared browser between specs: on Firefox (newPageInSharedBrowser's default)
   // it waits up to 2 seconds for in-flight requests to get their responses,
   // and it clears localStorage/sessionStorage and cookies, then navigates to
   // about:blank. That navigation aborts a request only in the browser; its
@@ -76,5 +88,16 @@ afterEach(async ctx => {
 })
 
 afterAll(async () => {
-<STOP_SERVERS>
+  // close this file's browser context; the browser stays open for the next spec file
+  await filePage?.browserContext().close()
+})
+
+// After every spec example, undo vi.stubGlobal, vi.stubEnv and fake timers, which no config option fully
+// undoes: unstubGlobals and unstubEnvs clear stubs only before the next example, so with isolate: false
+// the next spec file's imports and beforeAll would still see the last example's, and nothing turns fake
+// timers off. Stub, and turn on fake timers, in beforeEach or the example itself, not in beforeAll.
+afterEach(() => {
+  vi.unstubAllGlobals()
+  vi.unstubAllEnvs()
+  vi.useRealTimers()
 })

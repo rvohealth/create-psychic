@@ -43,10 +43,14 @@ describe('boilerplate/api/package.json', () => {
     ['bullmq', [6, 7, 4]],
     // the ioredis major `init` installs, so `new` and `init` give the same one
     ['ioredis', [6, 0, 0]],
-    // the first release whose resetBrowserState waits for in-flight requests (Firefox) and whose
-    // docs stop claiming the about:blank navigation releases server-side resources; the template's
-    // hooks.ts comment describes that behavior
-    ['@rvoh/psychic-spec-helpers', [3, 6, 0]],
+    // the first release with `newPageInSharedBrowser`, which spec/features/setup/getPage.ts calls
+    ['@rvoh/psychic-spec-helpers', [3, 8, 0]],
+    // the first release that declares the dream matchers on Vitest 5's `Matchers`, which
+    // psychic-spec-helpers 3.8.0 leaves to it; on 2.5.0, `expect.not.toBeWithin(...)` does not compile
+    ['@rvoh/dream-spec-helpers', [2, 6, 0]],
+    // the template's configs set `isolate: false`, which needs Vitest 5: on Vitest 4 a setup file
+    // listed as `.js` runs only for each worker's first spec file, vitest#11073
+    ['vitest', [5, 1, 2]],
   ] as const)('floors %s at a caret range no lower than %j', (name, [minMajor, minMinor, minPatch]) => {
     const pkg = readBoilerplatePackageJson()
     const range = pkg.dependencies?.[name] ?? pkg.devDependencies?.[name]
