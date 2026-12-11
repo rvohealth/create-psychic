@@ -58,7 +58,8 @@ describe('newPsychicApp with no client', () => {
 
     const lockfile = fs.readFileSync('./howyadoin/pnpm-lock.yaml', 'utf8')
     expect(lockfile).toContain('express@4.22.3:')
-    expect(lockfile).toContain('js-yaml@4.3.2:')
+    // 4.3.2 is the patched js-yaml; any later 4.3 patch is fine
+    expect(lockfile).toMatch(/^ {2}js-yaml@4\.3\.([2-9]|\d{2,}):/m)
     expect(lockfile).toContain('path-to-regexp@0.1.13:')
     expect(lockfile).toContain('path-to-regexp@8.4.2:')
     // express@4.22.3 pulls in the patched qs; any later 6.x patch/minor is fine
