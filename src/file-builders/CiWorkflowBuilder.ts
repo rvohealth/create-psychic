@@ -173,6 +173,16 @@ function runtimeMatrix(ctx: BuildContext): string {
     : ''
 }
 
+// The checks job has no shards, so it needs its own strategy/matrix header.
+function checksStrategy(ctx: BuildContext): string {
+  return ctx.nodeVersions.length
+    ? `    strategy:
+      fail-fast: false
+      matrix:
+${runtimeMatrix(ctx)}`
+    : ''
+}
+
 function nodeLabel(ctx: BuildContext): string {
   return ctx.nodeVersions.length ? `Node \${{ matrix.node-version }}, ` : ''
 }
@@ -320,7 +330,7 @@ function checksJob(ctx: BuildContext): string {
   checks:
     name: Build, lint & API contract${ctx.nodeVersions.length ? ` (Node \${{ matrix.node-version }})` : ''}
     runs-on: ubuntu-latest
-${runtimeMatrix(ctx)}${servicesBlock(ctx)}${ctx.env}${defaultsBlock(ctx.apiDir)}    steps:
+${checksStrategy(ctx)}${servicesBlock(ctx)}${ctx.env}${defaultsBlock(ctx.apiDir)}    steps:
 ${setupSteps(ctx.pm, true)}      - uses: actions/setup-go@${ACTIONS.setupGo} # v6.4.0
         with:
           go-version: 'stable'
