@@ -94,6 +94,13 @@ describe('CiWorkflowBuilder', () => {
         expect(yml).toContain('node-version: "${{ matrix.node-version }}"')
       })
 
+      it('gives every job that uses matrix.node-version a strategy/matrix header', () => {
+        const checks = yml.split('\n  checks:\n')[1]!
+        expect(checks).toContain(
+          '    runs-on: ubuntu-latest\n    strategy:\n      fail-fast: false\n      matrix:\n        node-version: ["26", "24"]\n',
+        )
+      })
+
       it('defaults to a single safe shard (a fresh app has too few spec files to split)', () => {
         expect(yml).toContain('shard: ["1/1"]')
       })

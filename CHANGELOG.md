@@ -1,3 +1,8 @@
+## 3.9.1
+
+- A new app's `.github/workflows/ci.yml` is valid YAML again. The `checks` job emitted its `node-version: ["26", "24"]` line with no `strategy:` / `matrix:` header above it, so GitHub rejected the whole workflow ("This run likely failed because of a workflow file issue") and no CI ever ran, including on pull requests. The `checks` job now has its own `strategy:` (`fail-fast: false`) and `matrix:` with the Node versions. Bun and Deno apps have no Node matrix and are unchanged.
+- Existing apps: upgrading create-psychic does not change an app it already generated. In an app whose `ci.yml` has a `node-version: [...]` line directly under `runs-on:` in the `checks` job, add `strategy:`, `fail-fast: false` and `matrix:` lines above it, indented to match.
+
 ## 3.9.0
 
 - A new app now runs its specs on Vitest 5: `vitest` is `^5.1.2` instead of `^4.1.11`, `@rvoh/psychic-spec-helpers` is `^3.8.0` instead of `^3.6.0`, and `@rvoh/dream-spec-helpers` is `^2.6.0` instead of `^2.5.0`. psychic-spec-helpers 3.8.0 declares a `vitest ^5.0.0` peer and no longer declares the dream matchers itself; dream-spec-helpers 2.6.0 declares them on Vitest 5's `Matchers`. The template already lists `vite` (`^8.3.0`), which Vitest 5 made a peer dependency and which yarn does not install on its own.
