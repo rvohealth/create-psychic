@@ -15,6 +15,7 @@ import fs from 'node:fs'
 import { connect } from 'node:net'
 import { homedir, tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
+import { setTimeout as sleep } from 'node:timers/promises'
 import { parseEnv } from 'node:util'
 
 const API = '{{API}}'
@@ -158,7 +159,7 @@ function copyDevelopmentDatabases(databases) {
 
 // ---- Teardown ----
 
-function teardown() {
+async function teardown() {
   const record = records().find(isOurs)
   const { directory, branch } = record ?? naming(name)
   const exists = fs.existsSync(directory)
@@ -184,8 +185,15 @@ function teardown() {
   checkNothingIsLost(directory, branch)
   if (exists) beforeTeardown(directory)
   const tip = checkNothingIsLost(directory, branch)
-  if (exists) saveEnv(directory, managed)
-  if (exists) removeDirectory(directory) // first, because git can still refuse
+  if (exists) {
+    const claim = await claimEnvFiles()
+    try {
+      saveEnv(directory, managed)
+    } finally {
+      fs.rmSync(claim, { force: true })
+    }
+    removeDirectory(directory) // before the databases, because git can still refuse
+  }
   for (const database of databases()) drop(database)
   git('worktree', 'prune')
   if (tip) deleteBranch(branch, tip)
@@ -289,7 +297,7 @@ function isMergedOnGitHub(tip, branch) {
 
 // Adds what is new in the worktree's env files to the main checkout, then to the other worktrees.
 // Main keeps its own value of a key that differs and gets the worktree's as a comment. Files are only
-// ever appended to, so teardowns running at once lose nothing.
+// ever appended to, by one teardown at a time.
 function saveEnv(directory, managed) {
   for (const file of envFiles(directory)) {
     const entries = envEntries(readText(join(directory, file))).filter(
@@ -297,14 +305,15 @@ function saveEnv(directory, managed) {
     )
     const path = join(main, file)
     const text = `${readText(path)}\n`
-    const current = readEnv(path)
+    // Compared as written, because parseEnv cuts some values short that dotenv reads in full.
+    const current = Object.fromEntries(envEntries(text).map(({ key, source }) => [key, source]))
     const added = []
-    for (const { key, value, source } of entries) {
+    for (const { key, source } of entries) {
       const comment = source.replace(/^/gm, '# ')
       if (!(key in current)) {
         added.push(source)
         console.log(`Added ${key} to ${path}`)
-      } else if (current[key] !== value && !text.includes(`${comment}\n`)) {
+      } else if (current[key] !== source && !text.includes(`${comment}\n`)) {
         added.push(comment)
         console.log(`${path} has another ${key}; added this worktree's as a comment`)
       }
@@ -324,6 +333,36 @@ function saveEnv(directory, managed) {
       )
     }
   }
+}
+
+// One teardown of this repository at a time, or two could both add a key as new. A killed one leaves
+// its claim, which stays: later ones take the next number, so nobody removes a claim that is not theirs.
+async function claimEnvFiles() {
+  const claims = join(main, '.git', 'agent-worktree-env')
+  const draft = `${claims}-draft-${process.pid}`
+  try {
+    let n = 0
+    while (true) {
+      const path = `${claims}-${n}`
+      fs.writeFileSync(draft, String(process.pid))
+      try {
+        fs.linkSync(draft, path)
+        return path
+      } catch (error) {
+        if (error.code !== 'EEXIST') throw error
+      }
+      if (isAbandoned(path)) n++
+      else await sleep(50)
+    }
+  } finally {
+    fs.rmSync(draft, { force: true })
+  }
+}
+
+// Saving takes well under a minute, so an older claim's process id now belongs to another program.
+function isAbandoned(claim) {
+  const written = fs.statSync(claim, { throwIfNoEntry: false })?.mtimeMs
+  return written < Date.now() - 60_000 || !isRunning(Number(readText(claim)))
 }
 
 function append(path, lines) {
@@ -648,7 +687,7 @@ if (!/^[a-z0-9][\w.-]*$/i.test(name) || !['', 'teardown', 'teardown --discard'].
 const again = `${join(main, 'scripts', basename(process.argv[1]))} ${name}`
 
 try {
-  if (action) teardown()
+  if (action) await teardown()
   else await create()
 } catch (error) {
   console.error(`\n${error.message}`)

@@ -346,6 +346,75 @@ esac
         expect(fs.existsSync(path.join(app, 'api', '.env.test'))).toBe(false)
         expect(read(app, 'client', '.env.local')).toContain('VITE_KEY=1\n')
       })
+
+      it('saves a changed value that has quotes inside its quotes', () => {
+        write(path.join(app, 'api', '.env'), 'ESCAPED="{\\"a\\":1}"\nRAW="{"a":1}"\n')
+        write(path.join(worktree, 'api', '.env'), 'ESCAPED="{\\"a\\":2}"\nRAW="{"a":2}"\n')
+        expectRemoved()
+        expect(read(app, 'api', '.env')).toContain('\n# ESCAPED="{\\"a\\":2}"\n# RAW="{"a":2}"\n')
+      })
+
+      // Runs a teardown that does this just before it writes to the main checkout's api/.env.
+      function spawnTeardown(name: string, beforeSaving: string) {
+        const preload = path.join(root, `${name}.mjs`)
+        const env_ = JSON.stringify(path.join(app, 'api', '.env'))
+        write(
+          preload,
+          `import fs from 'node:fs'
+const append = fs.appendFileSync
+fs.appendFileSync = (file, ...rest) => {
+  if (file === ${env_}) { ${beforeSaving} }
+  return append(file, ...rest)
+}`,
+        )
+        const script = path.join(app, 'scripts', 'agent-worktree.mjs')
+        return spawn(process.execPath, ['--import', preload, script, name, 'teardown'], { env: env() })
+      }
+
+      it('leaves one active value when two teardowns save the same new key at once', async () => {
+        const twin = path.join(root, 'app-twin')
+        const other = path.join(root, 'app-other')
+        git(app, 'worktree', 'add', '--quiet', '-b', 'agent/twin', twin)
+        git(app, 'worktree', 'add', '--quiet', '-b', 'agent/other', other)
+        write(path.join(app, 'api', '.env'), 'SAME=1\n')
+        write(path.join(other, 'api', '.env'), 'SAME=1\n')
+        write(path.join(worktree, 'api', '.env'), 'SAME=1\nMODE=feature\n')
+        write(path.join(twin, 'api', '.env'), 'SAME=1\nMODE=twin\n')
+
+        // Each waits a second for the other to get as far.
+        const wait = (name: string) => `
+          fs.writeFileSync(${JSON.stringify(path.join(root, 'saving-'))} + '${name}', '')
+          const arrived = () => fs.readdirSync(${JSON.stringify(root)}).filter(file => file.startsWith('saving-'))
+          for (let i = 0; i < 20 && arrived().length < 2; i++)
+            Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50)`
+        const teardowns = ['feature', 'twin'].map(name => once(spawnTeardown(name, wait(name)), 'close'))
+        expect((await Promise.all(teardowns)).map(([status]) => status as number)).toEqual([0, 0])
+
+        const saved = read(app, 'api', '.env')
+        const [active] = saved.match(/^MODE=.*$/m)!
+        const commented = active === 'MODE=twin' ? 'MODE=feature' : 'MODE=twin'
+        expect(saved.match(/^.*MODE=.*$/gm)).toEqual([active, `# ${commented}`])
+        expect(read(other, 'api', '.env').match(/^.*MODE=.*$/gm)).toEqual([active])
+      })
+
+      for (const reused of [false, true]) {
+        const when = reused ? ', even when another program now has its process id' : ''
+        it(`finishes after a teardown that was killed while saving${when}`, async () => {
+          write(path.join(worktree, 'api', '.env'), 'NEW=1\n')
+          await once(spawnTeardown('feature', "process.kill(process.pid, 'SIGKILL')"), 'close')
+          expect(fs.existsSync(path.join(app, 'api', '.env'))).toBe(false)
+
+          const claim = path.join(app, '.git', 'agent-worktree-env-0')
+          expect(fs.existsSync(claim)).toBe(true)
+          if (reused) {
+            const earlier = Date.now() / 1000 - 120
+            fs.writeFileSync(claim, String(process.pid))
+            fs.utimesSync(claim, earlier, earlier)
+          }
+          expectRemoved()
+          expect(read(app, 'api', '.env')).toContain('NEW=1\n')
+        })
+      }
     })
 
     // Stand-ins for Postgres's tools and pnpm, which these specs do not reach, keep a list of databases.
