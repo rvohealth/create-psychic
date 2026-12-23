@@ -79,7 +79,11 @@ describe('scripts/agent-worktree.mjs in a generated app', () => {
     }
 
     function run(...args: string[]) {
-      return spawnSync(process.execPath, [path.join(app, 'scripts', 'agent-worktree.mjs'), ...args], {
+      return runIn(app, ...args)
+    }
+
+    function runIn(checkout: string, ...args: string[]) {
+      return spawnSync(process.execPath, [path.join(checkout, 'scripts', 'agent-worktree.mjs'), ...args], {
         env: env(),
         encoding: 'utf8',
       })
@@ -335,6 +339,115 @@ esac
         )
         expect(fs.existsSync(path.join(app, 'api', '.env.test'))).toBe(false)
         expect(read(app, 'client', '.env.local')).toContain('VITE_KEY=1\n')
+      })
+    })
+
+    // Stand-ins for Postgres's tools and pnpm, which these specs do not reach, keep a list of databases.
+    describe('databases', () => {
+      let clone: string
+      let failingDump: string
+      let together: string
+
+      beforeEach(() => {
+        clone = path.join(root, 'clone', 'app')
+        failingDump = path.join(root, 'failing-dump')
+        together = path.join(root, 'together')
+        write(path.join(root, 'databases'), 'app_development\n')
+        for (const tool of ['psql', 'createdb', 'dropdb', 'pg_dump', 'pg_restore'])
+          writeStandIn(path.join(root, 'opt', 'postgresql', 'bin', tool))
+        writeStandIn(path.join(root, 'bin', 'pnpm'))
+
+        const script = path.join(app, 'scripts', 'agent-worktree.mjs')
+        const homebrew = "['/opt/homebrew/opt', '/usr/local/opt']"
+        expect(read(script)).toContain(homebrew)
+        write(script, read(script).replace(homebrew, JSON.stringify([path.join(root, 'opt')])))
+        commit(app, 'stand-ins')
+        git(root, 'clone', '--quiet', app, clone)
+        for (const [checkout, host] of [
+          [app, 'localhost'],
+          [clone, '127.0.0.1'],
+        ] as const)
+          for (const [file, name] of [
+            ['.env', 'app_development'],
+            ['.env.test', 'app_test'],
+          ] as const)
+            write(path.join(checkout, 'api', file), `DB_NAME=${name}\nDB_HOST=${host}\nDB_PORT=1\n`)
+      })
+
+      // While the "together" folder exists, psql waits until two scripts have called it.
+      function writeStandIn(file: string) {
+        write(
+          file,
+          `#!/bin/sh
+cd '${root}'
+for last; do :; done
+case "\${0##*/}" in
+  psql)
+    if [ -d together ]; then
+      touch "together/$PPID"
+      for i in $(seq 100); do [ "$(ls together | wc -l)" -gt 1 ] && break; sleep 0.1; done
+    fi
+    cat databases ;;
+  createdb) ! grep -qx "$last" databases && echo "$last" >> databases ;;
+  dropdb) grep -vx "$last" databases > "databases.$$"; mv "databases.$$" databases ;;
+  pg_dump) [ ! -e failing-dump ] ;;
+  pnpm) [ "$1" = install ] || echo "$DB_NAME" >> databases ;;
+esac
+`,
+        )
+        fs.chmodSync(file, 0o755)
+      }
+
+      function databases() {
+        return read(root, 'databases').trim().split('\n')
+      }
+
+      function reservations() {
+        return fs.readdirSync(path.join(root, '.psychic-worktrees', 'ports'))
+      }
+
+      const created = ['app_development', 'wt_feature__app_development', 'wt_feature__app_test']
+
+      it("refuses the names of another clone's unfinished worktree, whose teardown would drop them", () => {
+        write(failingDump, '')
+        expect(run('feature').stderr).toContain('only partly created')
+        fs.rmSync(failingDump)
+
+        const { status, stderr } = runIn(clone, 'feature')
+        expect(stderr).toContain(`feature of ${app}`)
+        expect(status).toBe(1)
+        expect(reservations()).toHaveLength(1)
+
+        expect(run('feature', 'teardown').status).toBe(0)
+        expect(runIn(clone, 'feature').status).toBe(0)
+        expect(databases()).toEqual(created)
+      })
+
+      it('gives the same names to at most one of two clones that create at once', async () => {
+        fs.mkdirSync(together)
+        const creates = [app, clone].map(async checkout => {
+          const script = path.join(checkout, 'scripts', 'agent-worktree.mjs')
+          const child = spawn(process.execPath, [script, 'feature'], { env: env(), stdio: 'ignore' })
+          const [status] = (await once(child, 'close')) as [number]
+          return { checkout, status }
+        })
+        const failed = (await Promise.all(creates)).filter(({ status }) => status !== 0)
+        fs.rmSync(together, { recursive: true })
+
+        expect(reservations()).toHaveLength(2 - failed.length)
+        expect(failed).not.toHaveLength(0)
+        const before = databases()
+        for (const { checkout } of failed) expect(runIn(checkout, 'feature', 'teardown').status).toBe(0)
+        expect(databases()).toEqual(before)
+      })
+
+      it("drops the test database's numbered copies, but not a dated copy of the development database", () => {
+        expect(run('feature').status).toBe(0)
+        const snapshot = 'wt_feature__app_development_20261223'
+        fs.appendFileSync(path.join(root, 'databases'), `${snapshot}\nwt_feature__app_test_2\n`)
+
+        expect(run('feature', 'teardown').status).toBe(0)
+        expect(databases()).toEqual(['app_development', snapshot])
       })
     })
   })

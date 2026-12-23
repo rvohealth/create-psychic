@@ -63,6 +63,7 @@ async function create() {
   const { path, ...record } = await reserve({ main, name, directory, branch, databases })
   const { env } = record
   try {
+    refuseSharedNames(path, databases)
     git('worktree', 'prune')
     run('git', ['worktree', 'add', ...(tipOf(branch) ? [directory, branch] : ['-b', branch, directory])])
   } catch (error) {
@@ -394,6 +395,18 @@ async function reserve(record) {
   throw new Error(`No free ports. Delete the files in ${reservations} whose worktree is gone.`)
 }
 
+// Two clones of one app give a worktree's databases the same names, and either teardown would drop
+// them. Called once this worktree's own are reserved, so of two creates at once, at least one
+// sees the other. Hosts are not compared, because localhost and 127.0.0.1 are one server.
+function refuseSharedNames(path, databases) {
+  const isShared = ({ name, port }) => databases.some(own => own.name === name && own.port === port)
+  const other = records().find(record => record.path !== path && record.databases.some(isShared))
+  if (other)
+    throw new Error(
+      `${other.name} of ${other.main} has the same database names. Choose another name, or tear that one down first.`,
+    )
+}
+
 // The values create writes to the worktree's env files, which teardown leaves out when it saves them.
 function managedEnv(port, databases) {
   const env = { [DEV_ENV]: {}, ...worktreeEnv(port) }
@@ -474,15 +487,17 @@ function planDatabases(source) {
   return databases
 }
 
-// Those of the given databases that exist, and the numbered copies Dream made of them.
+// Those of the given databases that exist, and the numbered copies Dream made of the test ones.
 function existing(databases) {
   const recorded = records().flatMap(record => record.databases.map(({ name }) => name))
   const isCopy = (found, name) =>
     found.startsWith(`${name}_`) && /^\d+$/.test(found.slice(name.length + 1)) && !recorded.includes(found)
-  return unique(databases).flatMap(({ file, host, port, name }) =>
-    databasesOn(file, { host, port })
-      .filter(found => found === name || isCopy(found, name))
-      .map(found => ({ file, host, port, name: found })),
+  return unique(
+    databases.flatMap(({ file, host, port, name }) =>
+      databasesOn(file, { host, port })
+        .filter(found => found === name || (file === TEST_ENV && isCopy(found, name)))
+        .map(found => ({ file, host, port, name: found })),
+    ),
   )
 }
 
