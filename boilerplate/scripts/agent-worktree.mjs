@@ -209,10 +209,12 @@ function checkNothingIsLost(directory, branch) {
     if (!worktreeAt(directory)?.branch)
       lost.push(`${directory} is not on a branch. To put it on one: git -C ${directory} switch -c <branch>`)
   }
-  if (tip && !otherBranchWith(tip, branch) && !isMergedOrPushed(tip, branch))
-    lost.push(
-      `Commits on ${branch} that do not look merged or pushed:\n${git('log', '--oneline', `${mainline()}..${tip}`)}`,
-    )
+  if (tip && !otherBranchWith(tip, branch) && !isMergedOrPushed(tip, branch)) {
+    const trunk = mainline()
+    const known = trunk ? [trunk] : [`--exclude=${branch}`, '--branches']
+    const commits = git('log', '--oneline', tip, '--not', ...known)
+    lost.push(`Commits on ${branch} that do not look merged or pushed:\n${commits}`)
+  }
   if (lost.length)
     throw new Error(
       `${lost.join('\n\n')}\n\nNothing was removed. To delete this work with the worktree: ${again} teardown --discard`,
@@ -250,9 +252,11 @@ function isPushed(tip, remote) {
 // A squash or rebase merge leaves no trace of the branch, so look for a commit that is exactly what
 // merging the branch at that point would have made.
 function isOnMainline(tip) {
-  const base = tryRun('git', ['merge-base', mainline(), tip])
+  const trunk = mainline()
+  if (!trunk) return false
+  const base = tryRun('git', ['merge-base', trunk, tip])
   if (!base || base === tip) return base === tip
-  const range = ['--min-parents=1', '--max-parents=1', `${base}..${mainline()}`]
+  const range = ['--min-parents=1', '--max-parents=1', `${base}..${trunk}`]
   const commits = lines(git('log', '--format=%T %P', ...range)).map(line => line.split(' '))
   const input = commits.map(([, parent]) => `${parent} ${tip}\n`).join('')
   const output = tryRun('git', ['merge-tree', '--stdin', '--no-messages'], { input }) ?? ''
@@ -263,8 +267,11 @@ function isOnMainline(tip) {
   })
 }
 
+// Without a remote, the branch the main checkout is on. On none, its commits may be nowhere else.
 function mainline() {
-  return tryRun('git', ['rev-parse', '--verify', 'origin/HEAD']) ?? git('rev-parse', 'HEAD')
+  return (
+    tryRun('git', ['rev-parse', '--verify', 'origin/HEAD']) ?? tryRun('git', ['symbolic-ref', '-q', 'HEAD'])
+  )
 }
 
 function isMergedOnGitHub(tip, branch) {

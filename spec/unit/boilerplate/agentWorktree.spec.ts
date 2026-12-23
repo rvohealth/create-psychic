@@ -219,6 +219,12 @@ esac
         expect(git(app, 'branch', '--contains', tip)).not.toEqual('')
       })
 
+      it('stops for commits that only a detached main checkout has too', () => {
+        change(worktree, 'mine\n')
+        git(app, 'switch', '--quiet', '--detach', 'agent/feature')
+        expectStopped('Commits on agent/feature that do not look merged or pushed', ' mine\n')
+      })
+
       it('stops for work that beforeTeardown leaves behind', () => {
         setBeforeTeardown("run('touch', [join(directory, 'hook.txt')])")
         expectStopped('?? hook.txt')
