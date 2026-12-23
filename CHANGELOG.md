@@ -1,3 +1,10 @@
+## 3.9.2
+
+- A new app's worker process now takes up to 25 seconds to shut down, up from 15: `conf/initializers/workers.ts` calls `workersApp.set('shutdownTimeoutMs', 25000)`. Running jobs get all but the last 5 seconds, so 20 seconds instead of 10. On SIGTERM or SIGINT (a deploy or scale-down), a job still running then is moved back to its queue without using an attempt and is told to stop through its `job.signal`. After a fatal error it is told to stop and is failed, and BullMQ retries it according to `attempts`/`backoff`.
+- The platform's kill timer must be longer than 25 seconds. The 30-second defaults of Kubernetes (`terminationGracePeriodSeconds`), AWS ECS (`stopTimeout`) and Heroku are. Plain `docker stop` (10 seconds) and pm2's `kill_timeout` (1.6 seconds) are not, so raise them.
+- `@rvoh/psychic-workers` is now `^2.11.0` instead of `^2.10.0` in a new app, and `init` installs `@rvoh/psychic-workers@^2.11.0`. It is the first release with the setting; an older one throws at boot. npm's cooldown has no per-package exemption, so with npm, installing fails until psychic-workers 2.11.0 (published 2026-12-23 17:06 UTC) is 3 days old.
+- Existing apps: upgrading create-psychic does not change an app it already generated. To pick this up, raise `@rvoh/psychic-workers` to `^2.11.0`, add the `set` call inside `initializeWorkers`, and check that your platform's kill timer is longer than 25 seconds.
+
 ## 3.9.1
 
 - A new app's `.github/workflows/ci.yml` is valid YAML again. The `checks` job emitted its `node-version: ["26", "24"]` line with no `strategy:` / `matrix:` header above it, so GitHub rejected the whole workflow ("This run likely failed because of a workflow file issue") and no CI ever ran, including on pull requests. The `checks` job now has its own `strategy:` (`fail-fast: false`) and `matrix:` with the Node versions. Bun and Deno apps have no Node matrix and are unchanged.

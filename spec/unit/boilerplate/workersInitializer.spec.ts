@@ -23,4 +23,10 @@ describe('boilerplate/api/src/conf/initializers/workers.ts', () => {
     expect(defaultWorkstream).toMatch(/\bworkerCount:\s*1\b/)
     expect(defaultWorkstream).toMatch(/\bconcurrency:\s*10\b/)
   })
+
+  it('gives a worker process 25 seconds to shut down, within a 30 second platform kill timer', () => {
+    const initializer = readBoilerplateWorkersInitializer()
+
+    expect(initializer).toMatch(/^ {2}workersApp\.set\('shutdownTimeoutMs', 25000\)$/m)
+  })
 })
