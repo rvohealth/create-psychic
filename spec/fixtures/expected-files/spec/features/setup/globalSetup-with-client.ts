@@ -1,5 +1,6 @@
 import '#conf/loadEnv.js'
 
+import AppEnv from '#conf/AppEnv.js'
 import { PsychicDevtools } from '@rvoh/psychic/system'
 
 export async function setup() {
@@ -10,7 +11,11 @@ export async function setup() {
   // use the in-process adapter, so it never receives a Ws.emit made in the spec
   // worker. The api server, and in an app with websockets the websocket server,
   // start in hooks.ts instead.
-  await PsychicDevtools.launchDevServer('clientFspecApp', { port: 3050, cmd: 'yarn client:fspec' })
+  const clientPort = new URL(AppEnv.string('CLIENT_APP_HOST')).port
+  await PsychicDevtools.launchDevServer('clientFspecApp', {
+    port: Number(clientPort),
+    cmd: `yarn client:fspec --port ${clientPort}`,
+  })
 }
 
 export function teardown() {

@@ -144,6 +144,18 @@ describe('CiWorkflowBuilder', () => {
       })
     })
 
+    context('front-end hosts for feature specs', () => {
+      const yml = CiWorkflowBuilder.build('howyadoin', { ...baseOptions, client: 'react' })
+
+      it('sets the host of each front end, and allows the same hosts through CORS', () => {
+        expect(yml).toContain(`      CLIENT_APP_HOST: http://localhost:3050
+      ADMIN_APP_HOST: http://localhost:3051
+      INTERNAL_APP_HOST: http://localhost:3052
+      CORS_HOSTS: '["http://localhost:3050", "http://localhost:3051", "http://localhost:3052"]'
+`)
+      })
+    })
+
     context('generated artifact synchronization', () => {
       const yml = CiWorkflowBuilder.build('howyadoin', baseOptions)
       const checksJob = yml.slice(yml.indexOf('\n  checks:'))

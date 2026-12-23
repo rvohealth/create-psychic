@@ -34,6 +34,11 @@ export default class PackagejsonBuilder {
     // front-end package manager, not the API runtime. For a Deno API that's pnpm.
     const fePm = frontEndPackageManager(options)
 
+    // The `:fspec` scripts name no port: globalSetup.ts passes `--port`, taken from the
+    // host the feature specs visit. npm's end in `--` so that it reaches the front end.
+    // Vite (strictPort in its generated config) and Next.js exit when that port is taken;
+    // Nuxt moves to another one unless given `--strictPort`.
+
     switch (options.client) {
       case 'none':
         break
@@ -46,13 +51,13 @@ export default class PackagejsonBuilder {
           packagejson.scripts['client'] = `{{PM_CWD}}=../client dev -- --port 3000`
           // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
           packagejson.scripts['client:fspec'] =
-            `BROWSER=none NEXT_PUBLIC_PSYCHIC_ENV=test NEXT_PUBLIC_API_URL=http://localhost:7778 NEXT_DIST_DIR=.next-fspec {{PM_CWD}}=../client dev -- --port 3050`
+            `BROWSER=none NEXT_PUBLIC_PSYCHIC_ENV=test NEXT_PUBLIC_API_URL=http://localhost:7778 NEXT_DIST_DIR=.next-fspec {{PM_CWD}}=../client dev --`
         } else {
           // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
           packagejson.scripts['client'] = `{{PM_CWD}}=../client next dev --port 3000`
           // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
           packagejson.scripts['client:fspec'] =
-            `BROWSER=none NEXT_PUBLIC_PSYCHIC_ENV=test NEXT_PUBLIC_API_URL=http://localhost:7778 NEXT_DIST_DIR=.next-fspec {{PM_CWD}}=../client next dev --port 3050`
+            `BROWSER=none NEXT_PUBLIC_PSYCHIC_ENV=test NEXT_PUBLIC_API_URL=http://localhost:7778 NEXT_DIST_DIR=.next-fspec {{PM_CWD}}=../client next dev`
         }
         break
 
@@ -62,13 +67,13 @@ export default class PackagejsonBuilder {
           packagejson.scripts['client'] = `{{PM_CWD}}=../client dev -- --port 3000`
           // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
           packagejson.scripts['client:fspec'] =
-            `BROWSER=none NUXT_BUILD_DIR=.nuxt-fspec {{PM_CWD}}=../client dev -- --port 3050`
+            `BROWSER=none NUXT_BUILD_DIR=.nuxt-fspec {{PM_CWD}}=../client dev -- --strictPort`
         } else {
           // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
           packagejson.scripts['client'] = `{{PM_CWD}}=../client dev --port 3000`
           // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
           packagejson.scripts['client:fspec'] =
-            `BROWSER=none NUXT_BUILD_DIR=.nuxt-fspec {{PM_CWD}}=../client dev --port 3050`
+            `BROWSER=none NUXT_BUILD_DIR=.nuxt-fspec {{PM_CWD}}=../client dev --strictPort`
         }
         break
 
@@ -78,13 +83,12 @@ export default class PackagejsonBuilder {
           packagejson.scripts['client'] = `{{PM_CWD}}=../client dev -- --port 3000`
           // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
           packagejson.scripts['client:fspec'] =
-            `BROWSER=none VITE_PSYCHIC_ENV=test {{PM_CWD}}=../client dev -- --port 3050`
+            `BROWSER=none VITE_PSYCHIC_ENV=test {{PM_CWD}}=../client dev --`
         } else {
           // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
           packagejson.scripts['client'] = `{{PM_CWD}}=../client dev --port 3000`
           // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
-          packagejson.scripts['client:fspec'] =
-            `BROWSER=none VITE_PSYCHIC_ENV=test {{PM_CWD}}=../client dev --port 3050`
+          packagejson.scripts['client:fspec'] = `BROWSER=none VITE_PSYCHIC_ENV=test {{PM_CWD}}=../client dev`
         }
     }
 
@@ -100,13 +104,13 @@ export default class PackagejsonBuilder {
               packagejson.scripts['admin'] = `{{PM_CWD}}=../admin dev -- --port 3001`
               // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
               packagejson.scripts['admin:fspec'] =
-                `BROWSER=none NEXT_PUBLIC_PSYCHIC_ENV=test NEXT_DIST_DIR=.next-fspec {{PM_CWD}}=../admin dev -- --port 3051`
+                `BROWSER=none NEXT_PUBLIC_PSYCHIC_ENV=test NEXT_DIST_DIR=.next-fspec {{PM_CWD}}=../admin dev --`
             } else {
               // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
               packagejson.scripts['admin'] = `{{PM_CWD}}=../admin next dev --port 3001`
               // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
               packagejson.scripts['admin:fspec'] =
-                `BROWSER=none NEXT_PUBLIC_PSYCHIC_ENV=test NEXT_DIST_DIR=.next-fspec {{PM_CWD}}=../admin next dev --port 3051`
+                `BROWSER=none NEXT_PUBLIC_PSYCHIC_ENV=test NEXT_DIST_DIR=.next-fspec {{PM_CWD}}=../admin next dev`
             }
             break
 
@@ -116,13 +120,13 @@ export default class PackagejsonBuilder {
               packagejson.scripts['admin'] = `{{PM_CWD}}=../admin dev -- --port 3001`
               // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
               packagejson.scripts['admin:fspec'] =
-                `BROWSER=none NUXT_BUILD_DIR=.nuxt-fspec {{PM_CWD}}=../admin dev -- --port 3051`
+                `BROWSER=none NUXT_BUILD_DIR=.nuxt-fspec {{PM_CWD}}=../admin dev -- --strictPort`
             } else {
               // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
               packagejson.scripts['admin'] = `{{PM_CWD}}=../admin dev --port 3001`
               // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
               packagejson.scripts['admin:fspec'] =
-                `BROWSER=none NUXT_BUILD_DIR=.nuxt-fspec {{PM_CWD}}=../admin dev --port 3051`
+                `BROWSER=none NUXT_BUILD_DIR=.nuxt-fspec {{PM_CWD}}=../admin dev --strictPort`
             }
             break
 
@@ -132,13 +136,13 @@ export default class PackagejsonBuilder {
               packagejson.scripts['admin'] = `{{PM_CWD}}=../admin dev -- --port 3001`
               // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
               packagejson.scripts['admin:fspec'] =
-                `BROWSER=none VITE_PSYCHIC_ENV=test {{PM_CWD}}=../admin dev -- --port 3051`
+                `BROWSER=none VITE_PSYCHIC_ENV=test {{PM_CWD}}=../admin dev --`
             } else {
               // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
               packagejson.scripts['admin'] = `{{PM_CWD}}=../admin dev --port 3001`
               // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
               packagejson.scripts['admin:fspec'] =
-                `BROWSER=none VITE_PSYCHIC_ENV=test {{PM_CWD}}=../admin dev --port 3051`
+                `BROWSER=none VITE_PSYCHIC_ENV=test {{PM_CWD}}=../admin dev`
             }
         }
     }
@@ -155,13 +159,13 @@ export default class PackagejsonBuilder {
               packagejson.scripts['internal'] = `{{PM_CWD}}=../internal dev -- --port 3002`
               // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
               packagejson.scripts['internal:fspec'] =
-                `BROWSER=none NEXT_PUBLIC_PSYCHIC_ENV=test NEXT_DIST_DIR=.next-fspec {{PM_CWD}}=../internal dev -- --port 3052`
+                `BROWSER=none NEXT_PUBLIC_PSYCHIC_ENV=test NEXT_DIST_DIR=.next-fspec {{PM_CWD}}=../internal dev --`
             } else {
               // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
               packagejson.scripts['internal'] = `{{PM_CWD}}=../internal next dev --port 3002`
               // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
               packagejson.scripts['internal:fspec'] =
-                `BROWSER=none NEXT_PUBLIC_PSYCHIC_ENV=test NEXT_DIST_DIR=.next-fspec {{PM_CWD}}=../internal next dev --port 3052`
+                `BROWSER=none NEXT_PUBLIC_PSYCHIC_ENV=test NEXT_DIST_DIR=.next-fspec {{PM_CWD}}=../internal next dev`
             }
             break
 
@@ -171,13 +175,13 @@ export default class PackagejsonBuilder {
               packagejson.scripts['internal'] = `{{PM_CWD}}=../internal dev -- --port 3002`
               // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
               packagejson.scripts['internal:fspec'] =
-                `BROWSER=none NUXT_BUILD_DIR=.nuxt-fspec {{PM_CWD}}=../internal dev -- --port 3052`
+                `BROWSER=none NUXT_BUILD_DIR=.nuxt-fspec {{PM_CWD}}=../internal dev -- --strictPort`
             } else {
               // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
               packagejson.scripts['internal'] = `{{PM_CWD}}=../internal dev --port 3002`
               // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
               packagejson.scripts['internal:fspec'] =
-                `BROWSER=none NUXT_BUILD_DIR=.nuxt-fspec {{PM_CWD}}=../internal dev --port 3052`
+                `BROWSER=none NUXT_BUILD_DIR=.nuxt-fspec {{PM_CWD}}=../internal dev --strictPort`
             }
             break
 
@@ -187,13 +191,13 @@ export default class PackagejsonBuilder {
               packagejson.scripts['internal'] = `{{PM_CWD}}=../internal dev -- --port 3002`
               // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
               packagejson.scripts['internal:fspec'] =
-                `BROWSER=none VITE_PSYCHIC_ENV=test {{PM_CWD}}=../internal dev -- --port 3052`
+                `BROWSER=none VITE_PSYCHIC_ENV=test {{PM_CWD}}=../internal dev --`
             } else {
               // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
               packagejson.scripts['internal'] = `{{PM_CWD}}=../internal dev --port 3002`
               // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
               packagejson.scripts['internal:fspec'] =
-                `BROWSER=none VITE_PSYCHIC_ENV=test {{PM_CWD}}=../internal dev --port 3052`
+                `BROWSER=none VITE_PSYCHIC_ENV=test {{PM_CWD}}=../internal dev`
             }
         }
     }

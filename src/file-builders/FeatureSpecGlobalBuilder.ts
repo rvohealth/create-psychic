@@ -27,26 +27,33 @@ function psychicImports(options: NewPsychicAppCliOptions) {
   if (options.client === 'none' && options.adminClient === 'none' && options.internalClient === 'none') {
     return ''
   } else {
-    return "\n\nimport { PsychicDevtools } from '@rvoh/psychic/system'"
+    return "\n\nimport AppEnv from '#conf/AppEnv.js'\nimport { PsychicDevtools } from '@rvoh/psychic/system'"
   }
 }
 
 function devToolsSetupContent(options: NewPsychicAppCliOptions) {
-  const servers: { name: string; port: number; cmd: string }[] = []
+  const servers: { name: string; hostEnvVar: string }[] = []
 
-  if (options.client !== 'none')
-    servers.push({ name: 'clientFspecApp', port: 3050, cmd: '{{PM}} client:fspec' })
-  if (options.adminClient !== 'none')
-    servers.push({ name: 'adminFspecApp', port: 3051, cmd: '{{PM}} admin:fspec' })
-  if (options.internalClient !== 'none')
-    servers.push({ name: 'internalFspecApp', port: 3052, cmd: '{{PM}} internal:fspec' })
+  if (options.client !== 'none') servers.push({ name: 'client', hostEnvVar: 'CLIENT_APP_HOST' })
+  if (options.adminClient !== 'none') servers.push({ name: 'admin', hostEnvVar: 'ADMIN_APP_HOST' })
+  if (options.internalClient !== 'none') servers.push({ name: 'internal', hostEnvVar: 'INTERNAL_APP_HOST' })
 
   if (servers.length === 0) {
     return '  // global setup here...'
   }
 
+  // npm requires `--` to forward CLI arguments to scripts
+  const portFlag = options.packageManager === 'npm' ? '-- --port' : '--port'
+
   return servers
-    .map(s => `  await PsychicDevtools.launchDevServer('${s.name}', { port: ${s.port}, cmd: '${s.cmd}' })`)
+    .map(
+      ({ name, hostEnvVar }) => `\
+  const ${name}Port = new URL(AppEnv.string('${hostEnvVar}')).port
+  await PsychicDevtools.launchDevServer('${name}FspecApp', {
+    port: Number(${name}Port),
+    cmd: \`{{PM}} ${name}:fspec ${portFlag} \${${name}Port}\`,
+  })`,
+    )
     .join('\n')
 }
 
