@@ -3,22 +3,15 @@
 // agents or people can work on this app at once.
 //
 //   {{SCRIPT}} <name>            create it and open a shell there
-//   {{SCRIPT}} <name> teardown   remove it and its databases
+//   {{SCRIPT}} <name> teardown   save its new env vars in the main checkout, then remove it
+//
+// Teardown stops when that would lose uncommitted files or commits that are not merged or pushed.
+// Add --discard to delete those too.
 //
 // Set AGENT_WORKTREE_NO_EXEC=1 to create one without opening a shell.
 import { execFileSync, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import {
-  copyFileSync,
-  existsSync,
-  linkSync,
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs'
+import fs from 'node:fs'
 import { connect } from 'node:net'
 import { homedir, tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
@@ -62,33 +55,38 @@ function beforeTeardown(directory) {}
 
 async function create() {
   const { directory, branch } = naming(name)
-  if (existsSync(directory)) throw new Error(describeExisting(directory))
+  if (fs.existsSync(directory)) throw new Error(describeExisting(directory))
   if (records().some(isOurs)) throw new Error(`${name} was not torn down. First run: ${again} teardown`)
 
   const source = envSource()
   const databases = planDatabases(source)
-  git('worktree', 'prune')
-  const exists = tryGit('rev-parse', '--verify', `refs/heads/${branch}`)
-  run('git', ['worktree', 'add', ...(exists ? [directory, branch] : ['-b', branch, directory])])
+  const { path, ...record } = await reserve({ main, name, directory, branch, databases })
+  const { env } = record
+  try {
+    git('worktree', 'prune')
+    run('git', ['worktree', 'add', ...(tipOf(branch) ? [directory, branch] : ['-b', branch, directory])])
+  } catch (error) {
+    fs.rmSync(path)
+    throw error
+  }
 
   try {
-    const env = await reserve({ main, name, directory, branch, databases })
     // An exported variable beats the env files, here and in the shell opened below.
     for (const key of Object.values(env).flatMap(Object.keys)) delete process.env[key]
     copyEnvFiles(source, directory, env)
     const complete = copyDevelopmentDatabases(databases)
 
     for (const app of [API, ...FRONT_ENDS])
-      if (existsSync(join(directory, app, 'package.json')))
+      if (fs.existsSync(join(directory, app, 'package.json')))
         run(PM, ['install'], { cwd: join(directory, app) })
     run(PM, [...RUN, 'psy', 'db:reset'], {
       cwd: join(directory, API),
       env: { ...env[TEST_ENV], NODE_ENV: 'test' },
     })
-    // db:reset and install write to files git sees; teardown would take those for your work.
-    git('-C', directory, 'restore', '.')
-    git('-C', directory, 'clean', '-fdq')
+    discardGenerated(directory)
     afterCreate(directory)
+    fs.writeFileSync(`${path}-finished`, JSON.stringify({ ...record, creator: undefined }, null, 2))
+    fs.renameSync(`${path}-finished`, path)
 
     console.log(`\nReady: ${directory} on ${branch}`)
     for (const [file, values] of Object.entries(env))
@@ -96,6 +94,7 @@ async function create() {
     if (!complete) console.log('THE DEVELOPMENT DATABASE MAY BE INCOMPLETE: see the pg_restore errors above.')
     console.log(`Feature specs: cd ${join(directory, API)} && {{PM}} fspec\nTear down: ${again} teardown`)
   } catch (error) {
+    discardGenerated(directory)
     throw new Error(`${error.message}\n\n${name} is only partly created. To remove it: ${again} teardown`)
   }
 
@@ -103,8 +102,14 @@ async function create() {
     spawnSync(process.env.SHELL || '/bin/sh', { cwd: directory, stdio: 'inherit' })
 }
 
+// db:reset and install write to files git sees; teardown would take those for your work.
+function discardGenerated(directory) {
+  tryRun('git', ['-C', directory, 'restore', '.'])
+  tryRun('git', ['-C', directory, 'clean', '-fdq'])
+}
+
 function describeExisting(directory) {
-  const listed = worktrees().find(({ path }) => path === directory)
+  const listed = worktreeAt(directory)
   if (!listed) return `${directory} already exists and is not a worktree of ${main}`
   const behind = git('-C', directory, 'rev-list', '--count', `HEAD..${git('rev-parse', 'HEAD')}`)
   return `${directory} already exists, on ${listed.branch ?? 'no branch'}, ${behind} commit(s) behind ${main}.\n  To use it as it is: cd ${directory}\n  To start over: ${again} teardown && ${again}`
@@ -112,18 +117,19 @@ function describeExisting(directory) {
 
 // The main checkout, or the first worktree with both files when it has lost one.
 function envSource() {
-  if (!existsSync(join(main, DEV_ENV)))
-    throw new Error(`${join(main, DEV_ENV)} is missing. It names the development database to copy.`)
-  const complete = path => [DEV_ENV, TEST_ENV].every(file => existsSync(join(path, file)))
-  const source = worktrees().find(({ path }) => complete(path))
-  if (!source) throw new Error(`${join(main, TEST_ENV)} is missing, and no worktree has a copy.`)
+  const names = (path, file) => Object.keys(readEnv(join(path, file))).some(key => key.endsWith('DB_NAME'))
+  if (!names(main, DEV_ENV))
+    throw new Error(`${join(main, DEV_ENV)} is missing or has no DB_NAME, the development database to copy.`)
+  const source = worktrees().find(({ path }) => names(path, DEV_ENV) && names(path, TEST_ENV))
+  if (!source)
+    throw new Error(`${join(main, TEST_ENV)} is missing or has no DB_NAME, and no worktree has a copy.`)
   return source.path
 }
 
 function copyEnvFiles(source, directory, env) {
   for (const file of envFiles(source)) {
-    mkdirSync(dirname(join(directory, file)), { recursive: true })
-    copyFileSync(join(source, file), join(directory, file))
+    fs.mkdirSync(dirname(join(directory, file)), { recursive: true })
+    fs.copyFileSync(join(source, file), join(directory, file))
   }
   for (const [file, values] of Object.entries(env)) setEnv(join(directory, file), values)
 }
@@ -132,7 +138,7 @@ function copyEnvFiles(source, directory, env) {
 function copyDevelopmentDatabases(databases) {
   let complete = true
   for (const { file, from, name, ...server } of unique(databases.filter(({ file }) => file === DEV_ENV))) {
-    const directory = mkdtempSync(join(tmpdir(), 'worktree-'))
+    const directory = fs.mkdtempSync(join(tmpdir(), 'worktree-'))
     const dump = join(directory, 'dump')
     try {
       postgres(file, server, 'pg_dump', ['-Fc', '-f', dump, from])
@@ -143,7 +149,7 @@ function copyDevelopmentDatabases(databases) {
         complete = false
       }
     } finally {
-      rmSync(directory, { recursive: true })
+      fs.rmSync(directory, { recursive: true })
     }
   }
   return complete
@@ -152,32 +158,213 @@ function copyDevelopmentDatabases(databases) {
 // ---- Teardown ----
 
 function teardown() {
-  const ours = records().filter(isOurs)
-  const { directory, branch } = ours[0] ?? naming(name)
-  const listed = worktrees().find(({ path }) => path === directory)
-  if (existsSync(directory)) {
-    if (!listed) throw new Error(`${directory} is not a worktree of ${main}`)
-    if (listed.locked)
-      throw new Error(`${directory} is locked. To unlock it: git worktree unlock ${directory}`)
-    if (!listed.branch) throw new Error(`${directory} is not on a branch, so its commits could be lost`)
-    const unsaved = git('-C', directory, 'status', '--porcelain')
-    if (unsaved) throw new Error(`Uncommitted work in ${directory}:\n${unsaved}`)
-  }
-  const databases = ours.flatMap(record => existing(record.databases))
+  const record = records().find(isOurs)
+  const { directory, branch } = record ?? naming(name)
+  const exists = fs.existsSync(directory)
+  const listed = worktreeAt(directory)
+  const elsewhere = worktrees().find(other => other.branch === branch && other.path !== directory)
+  if (record?.creator && isRunning(record.creator))
+    throw new Error(
+      `Process ${record.creator} is still creating ${name}. Wait for it, or if that is another program, remove "creator" from ${record.path}`,
+    )
+  if (exists && !listed)
+    throw new Error(`${directory} is not a worktree of ${main}. If you do not need it, delete it yourself.`)
+  if (listed?.locked)
+    throw new Error(`${directory} is locked. To unlock it: git -C ${main} worktree unlock ${directory}`)
+  if (elsewhere)
+    throw new Error(
+      `${branch} is checked out in ${elsewhere.path}. Switch that to another branch, or if it is this worktree, move it back: git worktree move ${elsewhere.path} ${directory}`,
+    )
+  const unrecorded = [DEV_ENV, TEST_ENV].map(file => ({ file, key: 'DB_NAME' }))
+  const managed = record?.env ?? managedEnv(0, unrecorded)
+  const databases = () => existing(record?.databases ?? [])
+  databases() // stops here if Postgres cannot be reached
 
-  if (existsSync(directory)) beforeTeardown(directory)
-  for (const { file, name, ...server } of databases) postgres(file, server, 'dropdb', ['--force', name])
-  if (existsSync(directory)) run('git', ['worktree', 'remove', directory])
+  checkNothingIsLost(directory, branch)
+  if (exists) beforeTeardown(directory)
+  const tip = checkNothingIsLost(directory, branch)
+  if (exists) saveEnv(directory, managed)
+  for (const database of databases()) drop(database)
+  if (exists) removeDirectory(directory)
   git('worktree', 'prune')
-  for (const { path } of ours) rmSync(path)
+  if (tip) deleteBranch(branch, tip)
+  if (record) fs.rmSync(record.path, { force: true })
 
-  console.log(
-    listed || ours.length
-      ? `Removed ${name}. Its branch ${branch} is kept.`
-      : `There is no worktree ${name}.`,
-  )
+  console.log(listed || record ? `Removed ${name}.` : `There is no worktree ${name}.`)
+  if (listed?.branch && listed.branch !== branch)
+    console.log(`Kept ${listed.branch}, which it had checked out.`)
   if (startedIn === directory || startedIn.startsWith(`${directory}/`))
     console.log(`This shell's directory is gone: cd ${main}`)
+}
+
+// Returns the branch's latest commit.
+function checkNothingIsLost(directory, branch) {
+  const tip = tipOf(branch)
+  if (discard) return tip
+  const lost = []
+  if (fs.existsSync(directory)) {
+    const files = git('-C', directory, 'status', '--porcelain', '--untracked-files=normal')
+    if (files) lost.push(`Uncommitted files in ${directory}:\n${files}`)
+    if (!worktreeAt(directory)?.branch)
+      lost.push(`${directory} is not on a branch. To put it on one: git -C ${directory} switch -c <branch>`)
+  }
+  if (tip && !otherBranchWith(tip, branch) && !isMergedOrPushed(tip, branch))
+    lost.push(
+      `Commits on ${branch} that do not look merged or pushed:\n${git('log', '--oneline', `${mainline()}..${tip}`)}`,
+    )
+  if (lost.length)
+    throw new Error(
+      `${lost.join('\n\n')}\n\nNothing was removed. To delete this work with the worktree: ${again} teardown --discard`,
+    )
+  return tip
+}
+
+// Another local branch that has the commit, as "<ref> <its latest commit>".
+function otherBranchWith(tip, branch) {
+  return lines(
+    git('for-each-ref', '--contains', tip, '--format=%(refname) %(objectname)', 'refs/heads'),
+  ).find(line => !line.startsWith(`refs/heads/${branch} `))
+}
+
+let mergedOrPushed // the commit last found to be, because looking is slow
+function isMergedOrPushed(tip, branch) {
+  if (tip === mergedOrPushed) return true
+  console.log(`Checking whether ${branch} was merged or pushed`)
+  const found =
+    lines(git('remote')).some(remote => isPushed(tip, remote)) ||
+    isOnMainline(tip) ||
+    isMergedOnGitHub(tip, branch)
+  if (found) mergedOrPushed = tip
+  return found
+}
+
+// Compared with the remote itself, because git keeps its copy of a branch deleted there.
+function isPushed(tip, remote) {
+  tryRun('git', ['fetch', '--quiet', remote])
+  const live = tryRun('git', ['ls-remote', '--heads', remote]) ?? ''
+  const copies = git('for-each-ref', '--contains', tip, '--format=%(objectname)', `refs/remotes/${remote}`)
+  return [tip, ...lines(copies)].some(commit => live.includes(`${commit}\t`))
+}
+
+// A squash or rebase merge leaves no trace of the branch, so look for a commit that is exactly what
+// merging the branch at that point would have made.
+function isOnMainline(tip) {
+  const base = tryRun('git', ['merge-base', mainline(), tip])
+  if (!base || base === tip) return base === tip
+  const range = ['--min-parents=1', '--max-parents=1', `${base}..${mainline()}`]
+  const commits = lines(git('log', '--format=%T %P', ...range)).map(line => line.split(' '))
+  const input = commits.map(([, parent]) => `${parent} ${tip}\n`).join('')
+  const output = tryRun('git', ['merge-tree', '--stdin', '--no-messages'], { input }) ?? ''
+  const merges = [...output.matchAll(/(?<=^|\0)([01])\0([0-9a-f]+)\0/g)] // 1 is a merge without conflicts
+  return merges.some(([, clean, merged], i) => {
+    const [tree, parent] = commits[i]
+    return clean === '1' && merged === tree && git('rev-parse', `${parent}^{tree}`) !== tree
+  })
+}
+
+function mainline() {
+  return tryRun('git', ['rev-parse', '--verify', 'origin/HEAD']) ?? git('rev-parse', 'HEAD')
+}
+
+function isMergedOnGitHub(tip, branch) {
+  const gh = (...args) => JSON.parse(tryRun('gh', args))
+  try {
+    const { defaultBranchRef } = gh('repo', 'view', '--json', 'defaultBranchRef')
+    const merged = ['--state', 'merged', '--head', branch, '--base', defaultBranchRef.name]
+    return gh('pr', 'list', ...merged, '--json', 'headRefOid,commits').some(
+      ({ headRefOid, commits }) => headRefOid === tip || commits.some(({ oid }) => oid === tip),
+    )
+  } catch {
+    return false // no gh, not signed in, offline or not on GitHub
+  }
+}
+
+// Adds what is new in the worktree's env files to the main checkout, then to the other worktrees.
+// Main keeps its own value of a key that differs and gets the worktree's as a comment. Files are only
+// ever appended to, so teardowns running at once lose nothing.
+function saveEnv(directory, managed) {
+  for (const file of envFiles(directory)) {
+    const entries = envEntries(readText(join(directory, file))).filter(
+      ({ key }) => !(key in (managed[file] ?? {})),
+    )
+    const path = join(main, file)
+    const text = `${readText(path)}\n`
+    const current = readEnv(path)
+    const added = []
+    for (const { key, value, source } of entries) {
+      const comment = source.replace(/^/gm, '# ')
+      if (!(key in current)) {
+        added.push(source)
+        console.log(`Added ${key} to ${path}`)
+      } else if (current[key] !== value && !text.includes(`${comment}\n`)) {
+        added.push(comment)
+        console.log(`${path} has another ${key}; added this worktree's as a comment`)
+      }
+    }
+    if (added.length) fs.mkdirSync(dirname(path), { recursive: true })
+    append(path, added)
+
+    // Listed only now: a worktree created since then copied the main checkout's new files.
+    const keys = entries.map(({ key }) => key)
+    const saved = envEntries(readText(path)).filter(({ key }) => keys.includes(key))
+    for (const other of worktrees()) {
+      if (other.path === main || other.path === directory) continue
+      const has = readEnv(join(other.path, file))
+      append(
+        join(other.path, file),
+        saved.filter(({ key }) => !(key in has)).map(({ source }) => source),
+      )
+    }
+  }
+}
+
+function append(path, lines) {
+  if (!lines.length) return
+  try {
+    fs.appendFileSync(path, `\n\n# From worktree ${name}\n${lines.join('\n')}\n`)
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error // the other worktree has no such folder, or is being removed
+  }
+}
+
+// --force closes connections, but fails for a role that is not a superuser while autovacuum is in the
+// database. Without --force, Postgres stops autovacuum itself.
+function drop({ file, name, ...server }) {
+  let failure
+  for (const options of [['--force'], [], ['--force']]) {
+    try {
+      return postgres(file, server, 'dropdb', ['--if-exists', ...options, name], { stdio: 'pipe' })
+    } catch (error) {
+      failure = error
+    }
+  }
+  throw new Error(`${failure.stderr || failure.message}\nNot everything was removed. Run this again.`)
+}
+
+function removeDirectory(directory) {
+  try {
+    run('git', ['worktree', 'remove', ...(discard ? ['--force'] : []), directory])
+  } catch (error) {
+    if (worktreeAt(directory))
+      throw new Error(`${error.message}\nIts databases are gone, its files are not. Run this again.`)
+    // git had accepted the removal, but something was still writing there, such as a dev server.
+    fs.rmSync(directory, { recursive: true, force: true, maxRetries: 5 })
+  }
+}
+
+// Another teardown may be deleting the branch that keeps these commits. Git makes both changes to refs
+// as one, so this branch goes only while the other one is still there.
+function deleteBranch(branch, tip) {
+  const other = !discard && otherBranchWith(tip, branch)
+  const safe = discard || other || isMergedOrPushed(tip, branch)
+  const checkedOut = worktrees().some(worktree => worktree.branch === branch)
+  const input = `delete refs/heads/${branch} ${tip}\n${other ? `verify ${other}\n` : ''}`
+  if (!safe || checkedOut || tryRun('git', ['update-ref', '--stdin'], { input }) === undefined)
+    return console.log(
+      `Kept ${branch}, because branches changed during teardown. To check it again: ${again} teardown`,
+    )
+  tryRun('git', ['config', '--remove-section', `branch.${branch}`])
+  console.log(`Deleted ${branch} (was ${tip.slice(0, 10)}).`)
 }
 
 // ---- Reservations ----
@@ -185,41 +372,56 @@ function teardown() {
 // One file per block of ten ports, shared by every app on this machine. It holds the ports until
 // teardown, whether or not anything is running, and is the only record of the worktree's databases.
 async function reserve(record) {
-  mkdirSync(reservations, { recursive: true })
   const draft = join(reservations, `draft-${process.pid}`)
   try {
     for (let port = 20000; port < 30000; port += 10) {
-      const env = { [DEV_ENV]: {}, ...worktreeEnv(port) }
-      for (const { file, key, name } of record.databases) env[file] = { ...env[file], [key]: name }
-      writeFileSync(draft, JSON.stringify({ ...record, env }, null, 2))
+      const reserved = { ...record, creator: process.pid, env: managedEnv(port, record.databases) }
+      fs.writeFileSync(draft, JSON.stringify(reserved, null, 2))
       const path = join(reservations, String(port))
       try {
-        linkSync(draft, path) // fails if the file exists, so two creates cannot get one block
+        fs.linkSync(draft, path) // fails if the file exists, so two creates cannot get one block
       } catch (error) {
         if (error.code === 'EEXIST') continue
         throw error
       }
       const answers = await Promise.all(Array.from({ length: 10 }, (_, i) => inUse(port + i)))
-      if (!answers.includes(true)) return env
-      rmSync(path)
+      if (!answers.includes(true)) return { ...reserved, path }
+      fs.rmSync(path)
     }
   } finally {
-    rmSync(draft, { force: true })
+    fs.rmSync(draft, { force: true })
   }
   throw new Error(`No free ports. Delete the files in ${reservations} whose worktree is gone.`)
 }
 
+// The values create writes to the worktree's env files, which teardown leaves out when it saves them.
+function managedEnv(port, databases) {
+  const env = { [DEV_ENV]: {}, ...worktreeEnv(port) }
+  for (const { file, key, name } of databases) env[file] = { ...env[file], [key]: name }
+  return env
+}
+
 function records() {
-  if (!existsSync(reservations)) return []
-  return readdirSync(reservations)
+  return fs
+    .readdirSync(reservations)
     .filter(file => /^\d+$/.test(file))
-    .map(file => ({ path: join(reservations, file), text: readText(join(reservations, file)) }))
-    .filter(({ text }) => text) // removed by another teardown since the listing
-    .map(({ path, text }) => ({ ...JSON.parse(text), path }))
+    .flatMap(file => {
+      const path = join(reservations, file)
+      const text = readText(path)
+      return text ? { ...JSON.parse(text), path } : [] // removed by another teardown since the listing
+    })
 }
 
 function isOurs(record) {
   return record.main === main && record.name === name
+}
+
+function isRunning(pid) {
+  try {
+    return process.kill(pid, 0) // sends nothing, only finds the process
+  } catch {
+    return false
+  }
 }
 
 function inUse(port) {
@@ -251,14 +453,14 @@ function planDatabases(source) {
     [TEST_ENV, source],
   ].flatMap(([file, checkout]) => {
     const env = readEnv(join(checkout, file))
-    const keys = Object.keys(env).filter(key => key.endsWith('DB_NAME'))
-    if (!keys.length) throw new Error(`No DB_NAME in ${join(checkout, file)}`)
     const { DB_HOST: host, DB_PORT: port } = { ...env, ...process.env }
-    return keys.map(key => {
-      // An env file taken from another worktree names that worktree's database.
-      const from = made.find(({ name }) => name === env[key])?.from ?? env[key]
-      return { file, key, from, name: naming(name).database(from), host, port }
-    })
+    return Object.keys(env)
+      .filter(key => key.endsWith('DB_NAME'))
+      .map(key => {
+        // An env file taken from another worktree names that worktree's database.
+        const from = made.find(({ name }) => name === env[key])?.from ?? env[key]
+        return { file, key, from, name: naming(name).database(from), host, port }
+      })
   })
 
   const long = databases.find(({ name }) => Buffer.byteLength(name) > 59)
@@ -318,7 +520,7 @@ function envFiles(checkout) {
 
 // Each assignment with its exact text: "export", quotes and values over several lines included.
 const assignment =
-  /^[ \t]*(?:export[ \t]+)?([\w.-]+)[ \t]*=[ \t]*(?:(?:'[^']*'|"(?:\\.|[^"\\])*"|`[^`]*`)(?=[ \t]*(?:#.*)?$)|.*)/gm
+  /^[ \t]*(?:export[ \t]+)?([\w.-]+)[ \t]*=[ \t]*(?:(?:'[^']*'|"(?:\\.|[^"\\])*"|`[^`]*`)[ \t]*(?:#.*)?$|.*)/gm
 
 function envEntries(text) {
   return [...text.matchAll(assignment)].map(([source, key]) => ({
@@ -336,20 +538,16 @@ function setEnv(path, values) {
   let text = readText(path)
   for (const [key, value] of Object.entries(values)) {
     const line = `${key}='${value}'`
-    let found = false
-    text = text.replace(assignment, (source, existing) => {
-      if (existing !== key) return source
-      found = true
-      return line
-    })
-    if (!found) text = `${text.trimEnd()}\n${line}\n`
+    text = envEntries(text).some(entry => entry.key === key)
+      ? text.replace(assignment, (source, found) => (found === key ? line : source))
+      : `${text.trimEnd()}\n${line}\n`
   }
-  writeFileSync(path, text)
+  fs.writeFileSync(path, text)
 }
 
 function readText(path) {
   try {
-    return readFileSync(path, 'utf8')
+    return fs.readFileSync(path, 'utf8')
   } catch (error) {
     if (error.code === 'ENOENT') return ''
     throw error
@@ -359,44 +557,48 @@ function readText(path) {
 // ---- Running things ----
 
 function run(command, args, { env, ...options } = {}) {
-  return execFileSync(command, args, {
-    cwd: main,
-    stdio: 'inherit',
-    encoding: 'utf8',
-    ...options,
-    env: { ...process.env, ...env },
-  })
+  const defaults = { cwd: main, stdio: 'inherit', encoding: 'utf8', maxBuffer: Infinity }
+  return execFileSync(command, args, { ...defaults, ...options, env: { ...process.env, ...env } })
 }
 
 function git(...args) {
   return run('git', args, quiet).trimEnd()
 }
 
-function tryGit(...args) {
+function tryRun(command, args, options) {
   try {
-    return run('git', args, { stdio: ['ignore', 'pipe', 'ignore'] }).trimEnd()
+    return run(command, args, { stdio: 'pipe', ...options }).trimEnd()
   } catch {
     return undefined
   }
 }
 
+function lines(text) {
+  return text.split('\n').filter(Boolean)
+}
+
+function tipOf(branch) {
+  return tryRun('git', ['rev-parse', '--verify', `refs/heads/${branch}`])
+}
+
+function worktreeAt(directory) {
+  return worktrees().find(({ path }) => path === directory)
+}
+
 function worktrees() {
   return git('worktree', 'list', '--porcelain')
     .split('\n\n')
-    .map(entry => {
-      const lines = entry.split('\n')
-      const value = label => lines.find(line => line.startsWith(`${label} `))?.slice(label.length + 1)
-      return {
-        path: value('worktree'),
-        branch: value('branch')?.replace('refs/heads/', ''),
-        locked: lines.some(line => /^locked\b/.test(line)),
-      }
-    })
+    .map(entry => ({
+      path: entry.match(/^worktree (.*)$/m)[1],
+      branch: entry.match(/^branch refs\/heads\/(.*)$/m)?.[1],
+      locked: /^locked\b/m.test(entry),
+    }))
 }
 
 const quiet = { stdio: ['ignore', 'pipe', 'inherit'] }
 const startedIn = process.cwd()
 const reservations = join(homedir(), '.psychic-worktrees', 'ports')
+fs.mkdirSync(reservations, { recursive: true })
 const commonDirectory = ['rev-parse', '--path-format=absolute', '--git-common-dir']
 const main = dirname(
   execFileSync('git', commonDirectory, { cwd: import.meta.dirname, encoding: 'utf8' }).trim(),
@@ -407,19 +609,21 @@ const postgresTools = ['/opt/homebrew/opt', '/usr/local/opt']
   .flatMap(opt =>
     ['postgresql@18', 'postgresql@17', 'postgresql@16', 'postgresql'].map(v => join(opt, v, 'bin')),
   )
-  .find(bin => existsSync(join(bin, 'psql')))
+  .find(bin => fs.existsSync(join(bin, 'psql')))
 if (postgresTools) process.env.PATH = `${postgresTools}:${process.env.PATH}`
 
-const [name, action = 'create'] = process.argv.slice(2)
-if (!/^[a-z0-9][\w.-]*$/i.test(name ?? '') || !['create', 'teardown'].includes(action)) {
-  console.error('Usage: {{SCRIPT}} <name> [teardown]')
+const [name = '', ...rest] = process.argv.slice(2)
+const action = rest.join(' ')
+const discard = action === 'teardown --discard'
+if (!/^[a-z0-9][\w.-]*$/i.test(name) || !['', 'teardown', 'teardown --discard'].includes(action)) {
+  console.error('Usage: {{SCRIPT}} <name> [teardown [--discard]]')
   process.exit(1)
 }
 const again = `${join(main, 'scripts', basename(process.argv[1]))} ${name}`
 
 try {
-  if (action === 'create') await create()
-  else teardown()
+  if (action) teardown()
+  else await create()
 } catch (error) {
   console.error(`\n${error.message}`)
   process.exit(1)

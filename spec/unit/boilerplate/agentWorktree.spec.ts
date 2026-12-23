@@ -1,4 +1,5 @@
-import { execFileSync, spawnSync } from 'node:child_process'
+import { execFileSync, spawn, spawnSync } from 'node:child_process'
+import { once } from 'node:events'
 import * as fs from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
@@ -28,71 +29,313 @@ describe('scripts/agent-worktree.mjs in a generated app', () => {
     })
   }
 
-  // Everything here is refused before Postgres is needed. HOME is a temporary directory, so the
-  // port reservations of the person running the specs are not involved.
-  context('when it cannot create a worktree', () => {
+  // HOME is a temporary directory, so the port reservations of the person running the specs are not
+  // involved, and without a reservation the script has no databases to drop: none of this needs Postgres.
+  context('in a git repository', () => {
     let root: string
     let app: string
+    let worktree: string
 
     beforeEach(async () => {
       root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'agent-worktree-')))
       app = path.join(root, 'app')
-      fs.mkdirSync(path.join(app, 'scripts'), { recursive: true })
-      fs.mkdirSync(path.join(app, 'api'))
-      fs.writeFileSync(path.join(app, 'scripts', 'agent-worktree.mjs'), await AgentWorktreeBuilder.build(options))
-      fs.writeFileSync(path.join(app, '.gitignore'), '.env*\n')
-      git('init', '--quiet')
-      git('add', '.')
-      commit('init')
+      worktree = path.join(root, 'app-feature')
+      write(path.join(app, 'scripts', 'agent-worktree.mjs'), await AgentWorktreeBuilder.build(options))
+      write(path.join(app, '.gitignore'), '.env*\n')
+      write(path.join(app, 'api', 'file.txt'), 'one\n')
+      git(app, 'init', '--quiet', '-b', 'main')
+      commit(app, 'init')
     })
 
     afterEach(() => {
       fs.rmSync(root, { recursive: true, force: true })
     })
 
-    function git(...args: string[]) {
-      return execFileSync('git', args, { cwd: app, encoding: 'utf8' })
+    function env() {
+      return {
+        ...process.env,
+        HOME: root,
+        GIT_CONFIG_GLOBAL: '/dev/null',
+        GIT_AUTHOR_NAME: 'spec',
+        GIT_AUTHOR_EMAIL: 'spec@example.com',
+        GIT_COMMITTER_NAME: 'spec',
+        GIT_COMMITTER_EMAIL: 'spec@example.com',
+        PATH: `${path.join(root, 'bin')}:${process.env.PATH}`,
+      }
     }
 
-    function commit(message: string) {
-      const identity = ['-c', 'user.name=spec', '-c', 'user.email=spec@example.com', '-c', 'commit.gpgsign=false']
-      git(...identity, 'commit', '--quiet', '--allow-empty', '-m', message)
+    function git(cwd: string, ...args: string[]) {
+      return execFileSync('git', args, { cwd, encoding: 'utf8', env: env(), stdio: 'pipe' }).trim()
     }
 
-    function expectRefusal(name: string, message: string) {
-      const before = git('worktree', 'list')
-      const { status, stderr } = spawnSync(
-        process.execPath,
-        [path.join(app, 'scripts', 'agent-worktree.mjs'), name],
-        { env: { ...process.env, HOME: root }, encoding: 'utf8' },
-      )
-      expect(stderr).toContain(message)
+    function write(file: string, text: string) {
+      fs.mkdirSync(path.dirname(file), { recursive: true })
+      fs.writeFileSync(file, text)
+    }
+
+    function commit(cwd: string, message: string) {
+      git(cwd, 'add', '.')
+      git(cwd, 'commit', '--quiet', '--allow-empty', '-m', message)
+    }
+
+    function run(...args: string[]) {
+      return spawnSync(process.execPath, [path.join(app, 'scripts', 'agent-worktree.mjs'), ...args], {
+        env: env(),
+        encoding: 'utf8',
+      })
+    }
+
+    function read(...file: string[]) {
+      return fs.readFileSync(path.join(...file), 'utf8')
+    }
+
+    function expectRefusal(args: string[], ...messages: string[]) {
+      const state = () => [git(app, 'worktree', 'list'), git(app, 'branch')]
+      const before = state()
+      const { status, stderr } = run(...args)
+      for (const message of messages) expect(stderr).toContain(message)
       expect(status).toBe(1)
-      expect(git('worktree', 'list')).toEqual(before)
+      expect(state()).toEqual(before)
     }
 
-    it('refuses a name that could leave the parent folder', () => {
-      expectRefusal('../other', 'Usage: scripts/agent-worktree.mjs <name> [teardown]')
+    describe('create', () => {
+      it('refuses a name that could leave the parent folder', () => {
+        expectRefusal(['../other'], 'Usage: scripts/agent-worktree.mjs <name> [teardown [--discard]]')
+      })
+
+      it('says when the main checkout has no api/.env to name the database to copy', () => {
+        expectRefusal(['feature'], `${path.join(app, 'api', '.env')} is missing`)
+      })
+
+      it('says when no checkout has api/.env.test', () => {
+        write(path.join(app, 'api', '.env'), 'DB_NAME=app_development\n')
+        expectRefusal(['feature'], `${path.join(app, 'api', '.env.test')} is missing`)
+      })
+
+      it('leaves an unrelated directory alone', () => {
+        fs.mkdirSync(worktree)
+        expectRefusal(['feature'], `app-feature already exists and is not a worktree of ${app}`)
+      })
+
+      it("describes an existing worktree's branch and how far behind it is", () => {
+        git(app, 'worktree', 'add', '--quiet', '-b', 'agent/feature', worktree)
+        commit(app, 'later')
+        expectRefusal(['feature'], `app-feature already exists, on agent/feature, 1 commit(s) behind ${app}`)
+      })
     })
 
-    it('says when the main checkout has no api/.env to name the database to copy', () => {
-      expectRefusal('feature', `${path.join(app, 'api', '.env')} is missing`)
-    })
+    describe('teardown', () => {
+      beforeEach(() => {
+        git(app, 'worktree', 'add', '--quiet', '-b', 'agent/feature', worktree)
+      })
 
-    it('says when no checkout has api/.env.test', () => {
-      fs.writeFileSync(path.join(app, 'api', '.env'), 'DB_NAME=app_development\n')
-      expectRefusal('feature', `${path.join(app, 'api', '.env.test')} is missing`)
-    })
+      function expectRemoved(...args: string[]) {
+        const { status, stderr } = run('feature', 'teardown', ...args)
+        expect(stderr).toEqual('')
+        expect(status).toBe(0)
+        expect(fs.existsSync(worktree)).toBe(false)
+        expect(git(app, 'branch', '--list', 'agent/feature')).toEqual('')
+      }
 
-    it('leaves an unrelated directory alone', () => {
-      fs.mkdirSync(path.join(root, 'app-feature'))
-      expectRefusal('feature', `app-feature already exists and is not a worktree of ${app}`)
-    })
+      function expectStopped(...messages: string[]) {
+        expectRefusal(['feature', 'teardown'], ...messages, 'Nothing was removed', 'teardown --discard')
+        expect(fs.existsSync(worktree)).toBe(true)
+      }
 
-    it("describes an existing worktree's branch and how far behind it is", () => {
-      git('worktree', 'add', '--quiet', '-b', 'agent/feature', path.join(root, 'app-feature'))
-      commit('later')
-      expectRefusal('feature', `app-feature already exists, on agent/feature, 1 commit(s) behind ${app}`)
+      function addOrigin() {
+        git(root, 'init', '--quiet', '--bare', '-b', 'main', 'origin.git')
+        git(app, 'remote', 'add', 'origin', path.join(root, 'origin.git'))
+        git(app, 'push', '--quiet', 'origin', 'main')
+        git(app, 'remote', 'set-head', 'origin', 'main')
+      }
+
+      function change(cwd: string, text: string, message = text.trim()) {
+        write(path.join(cwd, 'api', 'file.txt'), text)
+        commit(cwd, message)
+      }
+
+      function squashMerge() {
+        git(app, 'merge', '--quiet', '--squash', 'agent/feature')
+        commit(app, 'squashed')
+        git(app, 'push', '--quiet', 'origin', 'main')
+      }
+
+      // Stands in for GitHub's CLI, which is the boundary these specs do not cross.
+      function fakeGh(pullRequests: { headRefOid: string; commits: { oid: string }[] }[]) {
+        const gh = path.join(root, 'bin', 'gh')
+        write(
+          gh,
+          `#!/bin/sh
+case "$*" in
+  "repo view --json defaultBranchRef") echo '{"defaultBranchRef":{"name":"main"}}' ;;
+  "pr list --state merged --head agent/feature --base main --json headRefOid,commits") echo '${JSON.stringify(pullRequests)}' ;;
+  *) exit 1 ;;
+esac
+`,
+        )
+        fs.chmodSync(gh, 0o755)
+      }
+
+      function setBeforeTeardown(body: string) {
+        const script = path.join(app, 'scripts', 'agent-worktree.mjs')
+        const hook = `function beforeTeardown(directory) { ${body} }`
+        write(script, read(script).replace('function beforeTeardown(directory) {}', () => hook))
+      }
+
+      it('removes an untouched worktree, with unpushed commits in the main checkout and no remote', () => {
+        expectRemoved()
+      })
+
+      it('stops for uncommitted and untracked files, which --discard deletes', () => {
+        write(path.join(worktree, 'api', 'file.txt'), 'edited\n')
+        write(path.join(worktree, 'new.txt'), 'new\n')
+        expectStopped(' M api/file.txt', '?? new.txt')
+        expectRemoved('--discard')
+      })
+
+      it('stops for commits that are nowhere else, which --discard deletes', () => {
+        change(worktree, 'mine\n')
+        expectStopped('Commits on agent/feature that do not look merged or pushed', 'mine')
+        expectRemoved('--discard')
+      })
+
+      it('keeps commits that two branches share when both are torn down at once', async () => {
+        change(worktree, 'mine\n')
+        const tip = git(worktree, 'rev-parse', 'HEAD')
+        git(app, 'worktree', 'add', '--quiet', '-b', 'agent/twin', path.join(root, 'app-twin'), tip)
+        // Neither goes on until both have found the commit on the other's branch.
+        const wait = 'touch "$0.ready"; for i in $(seq 50); do ls ../app-feature.ready ../app-twin.ready && break; sleep 0.1; done'
+        setBeforeTeardown(`run('sh', ['-c', ${JSON.stringify(wait)}, directory], { stdio: 'ignore' })`)
+
+        const script = path.join(app, 'scripts', 'agent-worktree.mjs')
+        const teardowns = ['feature', 'twin'].map(name =>
+          once(spawn(process.execPath, [script, name, 'teardown'], { env: env() }), 'close'),
+        )
+        await Promise.all(teardowns)
+        expect(git(app, 'branch', '--contains', tip)).not.toEqual('')
+      })
+
+      it('stops for work that beforeTeardown leaves behind', () => {
+        setBeforeTeardown("run('touch', [join(directory, 'hook.txt')])")
+        expectStopped('?? hook.txt')
+      })
+
+      it('stops for a worktree that is not on a branch, which --discard deletes', () => {
+        git(worktree, 'switch', '--quiet', '--detach')
+        expectStopped('is not on a branch')
+        expectRemoved('--discard')
+      })
+
+      it('does not remove a locked worktree, even with --discard', () => {
+        git(app, 'worktree', 'lock', worktree)
+        expectRefusal(['feature', 'teardown', '--discard'], 'worktree unlock')
+        expect(fs.existsSync(worktree)).toBe(true)
+      })
+
+      it('does not remove a directory that is not a worktree of this repository, even with --discard', () => {
+        git(app, 'worktree', 'remove', worktree)
+        write(path.join(worktree, 'precious.txt'), '')
+        expectRefusal(['feature', 'teardown', '--discard'], 'is not a worktree of')
+        expect(fs.existsSync(path.join(worktree, 'precious.txt'))).toBe(true)
+      })
+
+      it('keeps another branch checked out in the worktree, and still checks its own', () => {
+        change(worktree, 'mine\n')
+        git(worktree, 'switch', '--quiet', '-c', 'other', 'main')
+        expectStopped('Commits on agent/feature')
+        expectRemoved('--discard')
+        expect(git(app, 'branch', '--list', 'other')).toContain('other')
+      })
+
+      it('finishes when the directory was deleted by hand', () => {
+        fs.rmSync(worktree, { recursive: true })
+        expectRemoved()
+        expect(git(app, 'worktree', 'list').split('\n')).toHaveLength(1)
+      })
+
+      it('counts a pushed branch as safe only while it is still on the remote', () => {
+        addOrigin()
+        change(worktree, 'mine\n')
+        git(worktree, 'push', '--quiet', 'origin', 'agent/feature')
+        git(path.join(root, 'origin.git'), 'branch', '-m', 'agent/feature', 'elsewhere')
+        git(path.join(root, 'origin.git'), 'branch', '-D', 'elsewhere')
+        expectStopped('mine')
+        git(worktree, 'push', '--quiet', 'origin', 'agent/feature')
+        expectRemoved()
+      })
+
+      it('recognizes a squash merge after main has changed the same lines again', () => {
+        addOrigin()
+        change(worktree, 'two\n')
+        change(worktree, 'three\n')
+        squashMerge()
+        change(app, 'four\n')
+        git(app, 'push', '--quiet', 'origin', 'main')
+        expectRemoved()
+      })
+
+      it('stops for a commit made after the squash merge', () => {
+        addOrigin()
+        change(worktree, 'two\n')
+        squashMerge()
+        change(worktree, 'later\n')
+        expectStopped('later')
+      })
+
+      it('stops when only some of the commits reached main', () => {
+        addOrigin()
+        change(worktree, 'two\n')
+        squashMerge()
+        write(path.join(worktree, 'second.txt'), '')
+        commit(worktree, 'second')
+        commit(app, 'empty commit on main')
+        git(app, 'push', '--quiet', 'origin', 'main')
+        expectStopped('second')
+      })
+
+      it('stops for a commit and its revert that were never merged', () => {
+        addOrigin()
+        change(worktree, 'two\n')
+        git(worktree, 'revert', '--no-edit', 'HEAD')
+        commit(app, 'empty commit on main')
+        git(app, 'push', '--quiet', 'origin', 'main')
+        expectStopped('Revert')
+      })
+
+      it("asks GitHub for a merged pull request that has the branch's latest commit", () => {
+        change(worktree, 'mine\n')
+        const tip = git(worktree, 'rev-parse', 'HEAD')
+        fakeGh([{ headRefOid: 'other', commits: [{ oid: 'other' }] }])
+        expectStopped('mine')
+        fakeGh([{ headRefOid: tip, commits: [] }])
+        expectRemoved()
+      })
+
+      it('saves new env vars exactly as written, in the main checkout and the other worktrees', () => {
+        const other = path.join(root, 'app-other')
+        git(app, 'worktree', 'add', '--quiet', '-b', 'agent/other', other)
+        write(path.join(root, 'shared.env'), "SAME=1\nCHANGED='main'")
+        fs.symlinkSync(path.join(root, 'shared.env'), path.join(app, 'api', '.env'))
+        write(path.join(other, 'api', '.env'), 'SAME=1\nCHANGED=mine\n')
+        const added = 'export TOKEN="a#b" # note\nPEM="-----BEGIN\nA=1\n-----END"'
+        write(
+          path.join(worktree, 'api', '.env'),
+          `DB_NAME=wt_feature\nSAME=1\nCHANGED='worktree'\n${added}\n`,
+        )
+        write(path.join(worktree, 'api', '.env.test'), 'DEV_SERVER_PORT=20000\nCORS_HOSTS=[]\n')
+        write(path.join(worktree, 'client', '.env.local'), 'VITE_KEY=1\n')
+
+        expectRemoved()
+        expect(fs.lstatSync(path.join(app, 'api', '.env')).isSymbolicLink()).toBe(true)
+        expect(read(app, 'api', '.env')).toEqual(
+          `SAME=1\nCHANGED='main'\n\n# From worktree feature\n# CHANGED='worktree'\n${added}\n`,
+        )
+        expect(read(other, 'api', '.env')).toEqual(
+          `SAME=1\nCHANGED=mine\n\n\n# From worktree feature\n${added}\n`,
+        )
+        expect(fs.existsSync(path.join(app, 'api', '.env.test'))).toBe(false)
+        expect(read(app, 'client', '.env.local')).toContain('VITE_KEY=1\n')
+      })
     })
   })
 })
