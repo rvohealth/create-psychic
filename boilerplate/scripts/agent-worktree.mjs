@@ -103,8 +103,9 @@ async function create() {
     throw new Error(`${error.message}\n\n${name} is only partly created. To remove it: ${again} teardown`)
   }
 
+  // Without env, Bun would give the shell the variables deleted above.
   if (process.stdin.isTTY && !process.env.AGENT_WORKTREE_NO_EXEC)
-    spawnSync(process.env.SHELL || '/bin/sh', { cwd: directory, stdio: 'inherit' })
+    spawnSync(process.env.SHELL || '/bin/sh', { cwd: directory, stdio: 'inherit', env: process.env })
 }
 
 // db:reset and install write to files git sees; teardown would take those for your work.

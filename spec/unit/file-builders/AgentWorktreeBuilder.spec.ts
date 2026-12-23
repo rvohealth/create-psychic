@@ -37,7 +37,7 @@ describe('AgentWorktreeBuilder', () => {
         packageManager: 'bun',
         runtime: 'bun',
       })
-      expect(script).toMatch(/^#!\/usr\/bin\/env bun\n/)
+      expect(script).toMatch(/^#!\/usr\/bin\/env -S bun --no-env-file\n/)
       expect(script).toContain("'bun run'.split(' ')")
     })
 

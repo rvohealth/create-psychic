@@ -20,6 +20,10 @@ const options: NewPsychicAppCliOptions = {
   primaryKeyType: 'bigint',
 }
 
+function bunAvailable() {
+  return !spawnSync('bun', ['--version']).error
+}
+
 describe('scripts/agent-worktree.mjs in a generated app', () => {
   for (const client of ['react', 'none'] as const) {
     it(`is executable at the root of an app with client: ${client}`, async () => {
@@ -540,6 +544,40 @@ esac
         expect(read(worktree, 'api', '.env.local')).toEqual('LOCAL=new\n')
         expect(read(worktree, 'api', '.env.test')).toContain("DB_NAME='wt_feature__app_test'")
         expect(read(worktree, 'api', '.env.development')).toEqual('ONLY=other\n')
+      })
+
+      // Bun loads .env from the current directory. The preload stands in for a terminal, without which
+      // create opens no shell.
+      it.skipIf(!bunAvailable())('keeps api/.env out of psy and the shell in a Bun app', async () => {
+        const script = path.join(app, 'scripts', 'agent-worktree.mjs')
+        const preload = path.join(root, 'terminal.mjs')
+        const shell = path.join(root, 'shell')
+        const seen = path.join(root, 'seen')
+        const [firstLine] = (await AgentWorktreeBuilder.build({ ...options, runtime: 'bun' })).split('\n')
+        write(script, read(script).replace(/^.*/, firstLine))
+        commit(app, 'bun')
+        write(preload, 'process.stdin.isTTY = true\n')
+        write(shell, `#!/bin/sh\necho "shell [$DB_NAME] [$DB_PORT]" >> '${seen}'\n`)
+        write(
+          path.join(root, 'bin', 'pnpm'),
+          `#!/bin/sh\n[ "$1" = install ] || echo "psy [$DB_NAME] [$DB_PORT]" >> '${seen}'\n`,
+        )
+        for (const file of [script, shell]) fs.chmodSync(file, 0o755)
+
+        const { status } = spawnSync(script, ['feature'], {
+          cwd: path.join(app, 'api'),
+          env: {
+            ...env(),
+            NODE_ENV: 'development',
+            DB_NAME: 'app_development',
+            DB_PORT: undefined,
+            AGENT_WORKTREE_NO_EXEC: undefined,
+            BUN_OPTIONS: `--preload ${preload}`,
+            SHELL: shell,
+          },
+        })
+        expect(read(seen)).toEqual('psy [wt_feature__app_test] []\nshell [] []\n')
+        expect(status).toBe(0)
       })
 
       it("drops the test database's numbered copies, but not a dated copy of the development database", () => {
