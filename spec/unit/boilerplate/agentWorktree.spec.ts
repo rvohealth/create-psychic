@@ -468,10 +468,11 @@ case "\${0##*/}" in
       touch "together/$PPID"
       for i in $(seq 100); do [ "$(ls together | wc -l)" -gt 1 ] && break; sleep 0.1; done
     fi
-    cat databases ;;
+    [ -e .psqlrc ] && [ "$2" != -X ] && sed 's/^/datname|/' databases || cat databases ;;
   createdb) ! grep -qx "$last" databases && echo "$last" >> databases ;;
   dropdb) [ ! -e failing-drop ] || exit 1; grep -vx "$last" databases > "databases.$$"; mv "databases.$$" databases ;;
-  pg_dump) [ ! -e failing-dump ] ;;
+  pg_dump) if [ "$last" = --version ]; then echo 'pg_dump (PostgreSQL) 99.1'; else [ ! -e failing-dump ]; fi ;;
+  pg_restore) [ ! -e restore-errors ] || { cat restore-errors >&2; exit 1; } ;;
   pnpm) [ "$1" = install ] || echo "$DB_NAME" >> databases ;;
 esac
 `,
@@ -528,6 +529,46 @@ esac
         const { status, stderr } = run('feature')
         expect(stderr).toMatch(/Process \d+ is still creating feature\. Wait for it/)
         expect(status).toBe(0)
+      })
+
+      it('finds the databases when ~/.psqlrc changes how psql prints them', () => {
+        write(path.join(root, '.psqlrc'), '\\x on\n')
+        expect(run('feature').status).toBe(0)
+        expect(databases()).toEqual(created)
+        expect(run('feature', 'teardown').status).toBe(0)
+        expect(databases()).toEqual(['app_development'])
+      })
+
+      const homebrewBin = path.join('opt', 'postgresql', 'bin')
+      for (const [where, older, newer] of [
+        ['on PATH', homebrewBin, 'bin'],
+        ['from Homebrew', 'bin', homebrewBin],
+      ] as const)
+        it(`uses the Postgres tools ${where} when those are the newer ones`, () => {
+          for (const tool of ['psql', 'createdb', 'dropdb', 'pg_dump', 'pg_restore'])
+            writeStandIn(path.join(root, newer, tool))
+          const oldDump = path.join(root, older, 'pg_dump')
+          write(oldDump, "#!/bin/sh\n[ \"$1\" = --version ] && echo 'pg_dump (PostgreSQL) 9.6.24'\n")
+          fs.chmodSync(oldDump, 0o755)
+
+          expect(run('feature')).toMatchObject({ status: 0 })
+          expect(databases()).toEqual(created)
+        })
+
+      it('calls the copy incomplete only for errors other than the timeout setting older servers lack', () => {
+        const timeout = `pg_restore: error: could not execute query: ERROR:  unrecognized configuration parameter "transaction_timeout"
+Command was: SET transaction_timeout = 0;
+`
+        const other = 'pg_restore: error: could not execute query: ERROR:  type "vector" does not exist\n'
+        const create = (name: string, errors: string) => {
+          write(path.join(root, 'restore-errors'), errors)
+          const { status, stdout, stderr } = run(name)
+          expect(stderr).toContain(errors)
+          expect(status).toBe(0)
+          return stdout.includes('MAY BE INCOMPLETE')
+        }
+        expect(create('one', `${timeout}pg_restore: warning: errors ignored on restore: 1\n`)).toBe(false)
+        expect(create('two', `${timeout}${other}pg_restore: warning: errors ignored on restore: 2\n`)).toBe(true)
       })
 
       it('copies from another worktree only the env files the main checkout lacks', () => {

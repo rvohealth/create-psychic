@@ -24,10 +24,13 @@ To change the names, the ports, or the steps that run after create and before te
 
 Limits:
 
-- It needs macOS or Linux, a Postgres 13 or newer server, and Postgres client tools (`psql`, `pg_dump`) on your machine at least as new as the server.
+- It needs macOS or Linux, git 2.31 or newer, a Postgres 13 or newer server, and Postgres client tools (`psql`, `pg_dump`) on your machine at least as new as the server.
+- Before git 2.39, teardown recognizes a squash or rebase merge only through `gh`.
+- Feature-spec ports are unique among worktrees made from one home directory. Another user of the machine can get the same ones.
 - Development servers use the same ports in every checkout, so run them in one at a time. Redis is shared too, so a worker in one checkout can take another's background jobs.
 - A variable exported in your shell, such as `DB_NAME`, beats the worktree's env files. The shell that create opens is cleared of the ones the script sets; other terminals are not.
 - Running feature specs with a Next.js front end changes its `tsconfig.json`, and migrations write generated files. Commit those, or teardown stops.
+- A worktree with an initialized submodule can only be removed with `--discard`.
 - Do not move a worktree's directory with `mv`: teardown would take it for deleted and drop its databases.
 
 ### The API's URL in front ends

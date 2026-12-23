@@ -154,9 +154,11 @@ function copyDevelopmentDatabases(databases) {
       postgres(file, server, 'pg_dump', ['-Fc', '-f', dump, from])
       postgres(file, server, 'createdb', ['-T', 'template0', name])
       try {
-        postgres(file, server, 'pg_restore', ['--no-owner', '-d', name, dump])
-      } catch {
-        complete = false
+        // Without stdio, its errors are still printed, and the catch below gets them too.
+        postgres(file, server, 'pg_restore', ['--no-owner', '-d', name, dump], { stdio: undefined })
+      } catch ({ stderr }) {
+        // pg_dump 17 and newer set a timeout that older servers do not have. That alone loses nothing.
+        if (!/"transaction_timeout"[^]*errors ignored on restore: 1\n/.test(stderr)) complete = false
       }
     } finally {
       fs.rmSync(directory, { recursive: true })
@@ -425,8 +427,9 @@ function deleteBranch(branch, tip) {
 
 // ---- Reservations ----
 
-// One file per block of ten ports, shared by every app on this machine. It holds the ports until
-// teardown, whether or not anything is running, and is the only record of the worktree's databases.
+// One file per block of ten ports, shared by every app that uses this home directory. It holds the
+// ports until teardown, whether or not anything is running, and is the only record of the worktree's
+// databases.
 async function reserve(record) {
   const draft = join(reservations, `draft-${process.pid}`)
   try {
@@ -571,7 +574,7 @@ function unique(databases) {
 function databasesOn(file, server) {
   const query = 'select datname from pg_database'
   try {
-    return postgres(file, server, 'psql', ['-d', 'postgres', '-Atc', query], quiet).split('\n')
+    return postgres(file, server, 'psql', ['-X', '-d', 'postgres', '-Atc', query], quiet).split('\n')
   } catch (error) {
     if (error.code === 'ENOENT') throw new Error('Install the Postgres client tools (psql, pg_dump) first.')
     throw new Error(`Cannot use Postgres at ${server.host}:${server.port}. Start it, then run this again.`)
@@ -682,12 +685,15 @@ const main = dirname(
 )
 
 // Homebrew does not put a versioned Postgres on PATH, and an older pg_dump there would refuse the server.
+// So its tools go first, unless those on PATH are as new.
 const postgresTools = ['/opt/homebrew/opt', '/usr/local/opt']
   .flatMap(opt =>
     ['postgresql@18', 'postgresql@17', 'postgresql@16', 'postgresql'].map(v => join(opt, v, 'bin')),
   )
   .find(bin => fs.existsSync(join(bin, 'psql')))
-if (postgresTools) process.env.PATH = `${postgresTools}:${process.env.PATH}`
+const majorVersion = pgDump => Number(tryRun(pgDump, ['--version'])?.match(/\d+/)?.[0] ?? 0)
+if (postgresTools && majorVersion(join(postgresTools, 'pg_dump')) > majorVersion('pg_dump'))
+  process.env.PATH = `${postgresTools}:${process.env.PATH}`
 
 const [name = '', ...rest] = process.argv.slice(2)
 const action = rest.join(' ')
