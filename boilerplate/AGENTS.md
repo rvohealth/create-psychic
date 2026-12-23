@@ -18,13 +18,13 @@ There is **no root `package.json`**. The repo is a monorepo containing:
 
 ## Installing dependencies
 
-Run `{{PM}} install` inside **each directory that has a `package.json`** — `api/` and every front-end directory. There is no root install.
+Run `pnpm install`, `npm install`, `yarn install` or `bun install`, whichever matches the app's lockfiles, inside **each directory that has a `package.json`** — `api/` and every front-end directory. There is no root install.
 
 ## Where to run commands
 
 **From `api/` — almost everything:**
 
-- `{{PM}} psy <command>` — Psychic CLI (migrations, generators, `sync`, `db:reset`, etc.). Always check `{{PM}} psy <command> --help` before using a generator.
+- `{{PM}} psy <command>` — Psychic CLI (migrations, generators, `sync`, `db:reset`, etc.). Always check a command's `--help` before using a generator. With npm, and only npm, options go after a `--`: `npm run psy <command> -- --help`.
 - `{{PM}} uspec`, `{{PM}} fspec`, `{{PM}} fspec:visible` — unit specs, headless feature specs, and feature specs with a visible browser. Feature specs drive the front-end apps.
 - `{{PM}} web:dev`, `{{PM}} worker:dev`, `{{PM}} ws:dev` — API web server, background worker, and websocket server.
 - **Front-end dev servers also launch from `api/`.** Generated projects include wrapper scripts — typically `{{PM}} client`, `{{PM}} admin`, `{{PM}} internal` (and a `:fspec` variant of each used by feature specs) — that run `{{PM_CWD}}=../<name> next dev`. **Do not `cd` into a front-end directory to start it.**
