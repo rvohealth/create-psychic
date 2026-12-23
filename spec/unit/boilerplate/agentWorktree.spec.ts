@@ -518,6 +518,14 @@ esac
         expect(databases()).toEqual(before)
       })
 
+      it('says to wait while another create is still working in the directory, which deletes files there', () => {
+        const script = path.join(app, 'scripts', 'agent-worktree.mjs')
+        write(path.join(root, 'bin', 'pnpm'), `#!/bin/sh\n'${process.execPath}' '${script}' feature || true\n`)
+        const { status, stderr } = run('feature')
+        expect(stderr).toMatch(/Process \d+ is still creating feature\. Wait for it/)
+        expect(status).toBe(0)
+      })
+
       it("drops the test database's numbered copies, but not a dated copy of the development database", () => {
         expect(run('feature').status).toBe(0)
         const snapshot = 'wt_feature__app_development_20261223'

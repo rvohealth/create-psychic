@@ -56,8 +56,11 @@ function beforeTeardown(directory) {}
 
 async function create() {
   const { directory, branch } = naming(name)
-  if (fs.existsSync(directory)) throw new Error(describeExisting(directory))
-  if (records().some(isOurs)) throw new Error(`${name} was not torn down. First run: ${again} teardown`)
+  const exists = fs.existsSync(directory)
+  const earlier = records().find(isOurs)
+  refuseUnfinished(earlier) // create ends by discarding every uncommitted change there
+  if (exists) throw new Error(describeExisting(directory))
+  if (earlier) throw new Error(`${name} was not torn down. First run: ${again} teardown`)
 
   const source = envSource()
   const databases = planDatabases(source)
@@ -165,10 +168,7 @@ async function teardown() {
   const exists = fs.existsSync(directory)
   const listed = worktreeAt(directory)
   const elsewhere = worktrees().find(other => other.branch === branch && other.path !== directory)
-  if (record?.creator && isRunning(record.creator))
-    throw new Error(
-      `Process ${record.creator} is still creating ${name}. Wait for it, or if that is another program, remove "creator" from ${record.path}`,
-    )
+  refuseUnfinished(record)
   if (exists && !listed)
     throw new Error(`${directory} is not a worktree of ${main}. If you do not need it, delete it yourself.`)
   if (listed?.locked)
@@ -473,6 +473,13 @@ function records() {
       const text = readText(path)
       return text ? { ...JSON.parse(text), path } : [] // removed by another teardown since the listing
     })
+}
+
+function refuseUnfinished(record) {
+  if (record?.creator && isRunning(record.creator))
+    throw new Error(
+      `Process ${record.creator} is still creating ${name}. Wait for it, or if that is another program, remove "creator" from ${record.path}`,
+    )
 }
 
 function isOurs(record) {
