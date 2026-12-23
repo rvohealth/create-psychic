@@ -74,7 +74,8 @@ export default async function installInitApiDependencies(options: InitPsychicApp
 
   if (options.workers || options.websockets) depsArr.push('ioredis')
 
-  if (options.workers) depsArr.push('@rvoh/psychic-workers', 'bullmq')
+  // the copied workers initializer sets `shutdownTimeoutMs`, which throws at boot before 2.11.0
+  if (options.workers) depsArr.push('@rvoh/psychic-workers@^2.11.0', 'bullmq')
   if (options.websockets)
     depsArr.push(
       '@rvoh/psychic-websockets',

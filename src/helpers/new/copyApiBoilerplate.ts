@@ -1,5 +1,6 @@
 import * as fs from 'node:fs'
 import * as path from 'node:path'
+import AgentWorktreeBuilder from '../../file-builders/AgentWorktreeBuilder.js'
 import AppConfigBuilder from '../../file-builders/AppConfigBuilder.js'
 import BunfigBuilder from '../../file-builders/BunfigBuilder.js'
 import CiWorkflowBuilder from '../../file-builders/CiWorkflowBuilder.js'
@@ -45,6 +46,10 @@ export default async function copyApiBoilerplate(appName: string, options: NewPs
   copyRecursive(internalSrcPath('..', 'boilerplate', 'api'), apiRoot)
 
   fs.cpSync(internalSrcPath('..', 'boilerplate', 'README.md'), path.join(appRoot, 'README.md'))
+
+  const agentWorktree = path.join(appRoot, 'scripts', 'agent-worktree.mjs')
+  fs.mkdirSync(path.dirname(agentWorktree), { recursive: true })
+  fs.writeFileSync(agentWorktree, await AgentWorktreeBuilder.build(options), { mode: 0o755 })
 
   fs.writeFileSync(
     path.join(appRoot, 'docker-compose.yml'),

@@ -75,5 +75,16 @@ describe('FeatureSpecGlobalBuilder', () => {
         )
       })
     })
+
+    it.each([
+      ['npm', 'npm run client:fspec -- --port ${clientPort}'],
+      ['pnpm', 'pnpm client:fspec --port ${clientPort}'],
+      ['bun', 'bun run client:fspec --port ${clientPort}'],
+    ] as const)('passes the port through to the front end for %s', async (packageManager, command) => {
+      const options: NewPsychicAppCliOptions = { ...baseOptions, packageManager, client: 'react' }
+      const res = await FeatureSpecGlobalBuilder.build({ appName: 'howyadoin', options })
+
+      expect(res).toContain(`cmd: \`${command}\``)
+    })
   })
 })

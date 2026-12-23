@@ -1,7 +1,7 @@
 {
   "type": "module",
   "name": "@rvoh/create-psychic",
-  "version": "3.9.1",
+  "version": "3.10.0",
   "description": "creates a new psychic app",
   "author": "RVO Health",
   "publishConfig": {

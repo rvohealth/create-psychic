@@ -233,9 +233,13 @@ function envBlock(dbName: string, appKey: string, columnKey: string): string {
       # commit (they protect nothing real). Do NOT reuse these in any other env.
       APP_ENCRYPTION_KEY: "${appKey}"
       COLUMN_ENCRYPTION_KEY: "${columnKey}"
-      # Required for browser-based feature specs: Psychic's CORS middleware reads this
-      # to allow requests from the Vite dev servers. Must match CLIENT_APP_HOST,
-      # ADMIN_APP_HOST, and INTERNAL_APP_HOST in .env.test.
+      # Required for browser-based feature specs: each front end starts on the port of
+      # its *_APP_HOST, which is also the address the specs visit. Psychic's CORS
+      # middleware reads CORS_HOSTS to allow requests from the front ends, so it must
+      # list the same hosts.
+      CLIENT_APP_HOST: http://localhost:3050
+      ADMIN_APP_HOST: http://localhost:3051
+      INTERNAL_APP_HOST: http://localhost:3052
       CORS_HOSTS: '["http://localhost:3050", "http://localhost:3051", "http://localhost:3052"]'
 `
 }

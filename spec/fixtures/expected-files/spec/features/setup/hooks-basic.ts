@@ -37,7 +37,7 @@ async function startAppAndServers() {
    * start api server
    *
    * start your api server, so that your frontend client can drive through
-   * it at http://localhost:7778
+   * it at http://localhost, on port DEV_SERVER_PORT, else 7778
    */
   await new PsychicServer().start(parseInt(process.env.DEV_SERVER_PORT || '7778'))
 }

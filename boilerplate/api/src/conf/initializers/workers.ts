@@ -133,6 +133,14 @@ function initializeWorkers(workersApp: PsychicAppWorkers) {
           }),
   })
 
+  // The total time this worker process takes to shut down. Running jobs get all but the last
+  // 5 seconds. On a deploy, a job still running then is moved back to its queue and runs again
+  // shortly after; after a crash, it is failed and retried per its attempts.
+  // Keep this below your platform's kill timer (30 seconds by default on Kubernetes, ECS and
+  // Heroku; pm2's kill_timeout is only 1.6 seconds by default, so raise it above this). To give
+  // long jobs more time, raise the platform's kill timer first, then this.
+  workersApp.set('shutdownTimeoutMs', 25000)
+
   // ******
   // HOOKS:
   // ******
