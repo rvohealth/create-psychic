@@ -18,7 +18,7 @@ describe('NuxtConfigBuilder', () => {
 
   describe('.build', () => {
     context('with empty config object', () => {
-      it('adds buildDir to the config', async () => {
+      it('adds buildDir and the API URL to the config', async () => {
         fs.writeFileSync(
           configPath,
           `// https://nuxt.com/docs/api/configuration/nuxt-config
@@ -29,11 +29,12 @@ export default defineNuxtConfig({})
         const result = await NuxtConfigBuilder.build(configPath)
 
         expect(result).toContain('buildDir: process.env.NUXT_BUILD_DIR ?? ".nuxt"')
+        expect(result).toContain('runtimeConfig: { public: { apiUrl: "http://localhost:7777" } }')
       })
     })
 
     context('with existing config properties', () => {
-      it('adds buildDir to the config', async () => {
+      it('adds buildDir and the API URL to the config', async () => {
         fs.writeFileSync(
           configPath,
           `// https://nuxt.com/docs/api/configuration/nuxt-config
@@ -46,6 +47,7 @@ export default defineNuxtConfig({
         const result = await NuxtConfigBuilder.build(configPath)
 
         expect(result).toContain('buildDir: process.env.NUXT_BUILD_DIR ?? ".nuxt"')
+        expect(result).toContain('runtimeConfig: { public: { apiUrl: "http://localhost:7777" } }')
         expect(result).toContain('devtools: { enabled: true }')
       })
     })

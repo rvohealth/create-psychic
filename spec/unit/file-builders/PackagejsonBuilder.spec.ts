@@ -94,7 +94,7 @@ describe('PackagejsonBuilder', () => {
         const res = await PackagejsonBuilder.buildAPI('howyadoin', options)
         expect(JSON.parse(res).scripts['client']).toEqual('yarn --cwd=../client next dev --port 3000')
         expect(JSON.parse(res).scripts['client:fspec']).toEqual(
-          'BROWSER=none NEXT_PUBLIC_PSYCHIC_ENV=test NEXT_PUBLIC_API_URL=http://localhost:7778 NEXT_DIST_DIR=.next-fspec yarn --cwd=../client next dev',
+          'BROWSER=none NEXT_PUBLIC_PSYCHIC_ENV=test NEXT_PUBLIC_API_URL=http://localhost:${DEV_SERVER_PORT:-7778} NEXT_DIST_DIR=.next-fspec yarn --cwd=../client next dev',
         )
       })
     })
@@ -105,7 +105,7 @@ describe('PackagejsonBuilder', () => {
         const res = await PackagejsonBuilder.buildAPI('howyadoin', options)
         expect(JSON.parse(res).scripts['client']).toEqual('npm run --prefix=../client dev -- --port 3000')
         expect(JSON.parse(res).scripts['client:fspec']).toEqual(
-          'BROWSER=none NEXT_PUBLIC_PSYCHIC_ENV=test NEXT_PUBLIC_API_URL=http://localhost:7778 NEXT_DIST_DIR=.next-fspec npm run --prefix=../client dev --',
+          'BROWSER=none NEXT_PUBLIC_PSYCHIC_ENV=test NEXT_PUBLIC_API_URL=http://localhost:${DEV_SERVER_PORT:-7778} NEXT_DIST_DIR=.next-fspec npm run --prefix=../client dev --',
         )
       })
     })
@@ -116,7 +116,7 @@ describe('PackagejsonBuilder', () => {
         const res = await PackagejsonBuilder.buildAPI('howyadoin', options)
         expect(JSON.parse(res).scripts['client']).toEqual('yarn --cwd=../client dev --port 3000')
         expect(JSON.parse(res).scripts['client:fspec']).toEqual(
-          'BROWSER=none NUXT_BUILD_DIR=.nuxt-fspec yarn --cwd=../client dev --strictPort',
+          'BROWSER=none NUXT_PUBLIC_API_URL=http://localhost:${DEV_SERVER_PORT:-7778} NUXT_BUILD_DIR=.nuxt-fspec yarn --cwd=../client dev --strictPort',
         )
       })
     })
@@ -127,7 +127,7 @@ describe('PackagejsonBuilder', () => {
         const res = await PackagejsonBuilder.buildAPI('howyadoin', options)
         expect(JSON.parse(res).scripts['client']).toEqual('npm run --prefix=../client dev -- --port 3000')
         expect(JSON.parse(res).scripts['client:fspec']).toEqual(
-          'BROWSER=none NUXT_BUILD_DIR=.nuxt-fspec npm run --prefix=../client dev -- --strictPort',
+          'BROWSER=none NUXT_PUBLIC_API_URL=http://localhost:${DEV_SERVER_PORT:-7778} NUXT_BUILD_DIR=.nuxt-fspec npm run --prefix=../client dev -- --strictPort',
         )
       })
     })
@@ -138,7 +138,7 @@ describe('PackagejsonBuilder', () => {
         const res = await PackagejsonBuilder.buildAPI('howyadoin', options)
         expect(JSON.parse(res).scripts['client']).toEqual('yarn --cwd=../client dev --port 3000')
         expect(JSON.parse(res).scripts['client:fspec']).toEqual(
-          'BROWSER=none VITE_PSYCHIC_ENV=test yarn --cwd=../client dev',
+          'BROWSER=none VITE_PSYCHIC_ENV=test VITE_API_URL=http://localhost:${DEV_SERVER_PORT:-7778} yarn --cwd=../client dev',
         )
       })
     })
@@ -149,7 +149,7 @@ describe('PackagejsonBuilder', () => {
         const res = await PackagejsonBuilder.buildAPI('howyadoin', options)
         expect(JSON.parse(res).scripts['client']).toEqual('npm run --prefix=../client dev -- --port 3000')
         expect(JSON.parse(res).scripts['client:fspec']).toEqual(
-          'BROWSER=none VITE_PSYCHIC_ENV=test npm run --prefix=../client dev --',
+          'BROWSER=none VITE_PSYCHIC_ENV=test VITE_API_URL=http://localhost:${DEV_SERVER_PORT:-7778} npm run --prefix=../client dev --',
         )
       })
     })
@@ -160,7 +160,7 @@ describe('PackagejsonBuilder', () => {
         const res = await PackagejsonBuilder.buildAPI('howyadoin', options)
         expect(JSON.parse(res).scripts['admin']).toEqual('yarn --cwd=../admin next dev --port 3001')
         expect(JSON.parse(res).scripts['admin:fspec']).toEqual(
-          'BROWSER=none NEXT_PUBLIC_PSYCHIC_ENV=test NEXT_DIST_DIR=.next-fspec yarn --cwd=../admin next dev',
+          'BROWSER=none NEXT_PUBLIC_PSYCHIC_ENV=test NEXT_PUBLIC_API_URL=http://localhost:${DEV_SERVER_PORT:-7778} NEXT_DIST_DIR=.next-fspec yarn --cwd=../admin next dev',
         )
       })
     })
@@ -175,7 +175,7 @@ describe('PackagejsonBuilder', () => {
         const res = await PackagejsonBuilder.buildAPI('howyadoin', options)
         expect(JSON.parse(res).scripts['admin']).toEqual('npm run --prefix=../admin dev -- --port 3001')
         expect(JSON.parse(res).scripts['admin:fspec']).toEqual(
-          'BROWSER=none NEXT_PUBLIC_PSYCHIC_ENV=test NEXT_DIST_DIR=.next-fspec npm run --prefix=../admin dev --',
+          'BROWSER=none NEXT_PUBLIC_PSYCHIC_ENV=test NEXT_PUBLIC_API_URL=http://localhost:${DEV_SERVER_PORT:-7778} NEXT_DIST_DIR=.next-fspec npm run --prefix=../admin dev --',
         )
       })
     })
@@ -186,7 +186,7 @@ describe('PackagejsonBuilder', () => {
         const res = await PackagejsonBuilder.buildAPI('howyadoin', options)
         expect(JSON.parse(res).scripts['admin']).toEqual('yarn --cwd=../admin dev --port 3001')
         expect(JSON.parse(res).scripts['admin:fspec']).toEqual(
-          'BROWSER=none NUXT_BUILD_DIR=.nuxt-fspec yarn --cwd=../admin dev --strictPort',
+          'BROWSER=none NUXT_PUBLIC_API_URL=http://localhost:${DEV_SERVER_PORT:-7778} NUXT_BUILD_DIR=.nuxt-fspec yarn --cwd=../admin dev --strictPort',
         )
       })
     })
@@ -201,7 +201,7 @@ describe('PackagejsonBuilder', () => {
         const res = await PackagejsonBuilder.buildAPI('howyadoin', options)
         expect(JSON.parse(res).scripts['admin']).toEqual('npm run --prefix=../admin dev -- --port 3001')
         expect(JSON.parse(res).scripts['admin:fspec']).toEqual(
-          'BROWSER=none NUXT_BUILD_DIR=.nuxt-fspec npm run --prefix=../admin dev -- --strictPort',
+          'BROWSER=none NUXT_PUBLIC_API_URL=http://localhost:${DEV_SERVER_PORT:-7778} NUXT_BUILD_DIR=.nuxt-fspec npm run --prefix=../admin dev -- --strictPort',
         )
       })
     })
@@ -212,7 +212,7 @@ describe('PackagejsonBuilder', () => {
         const res = await PackagejsonBuilder.buildAPI('howyadoin', options)
         expect(JSON.parse(res).scripts['admin']).toEqual('yarn --cwd=../admin dev --port 3001')
         expect(JSON.parse(res).scripts['admin:fspec']).toEqual(
-          'BROWSER=none VITE_PSYCHIC_ENV=test yarn --cwd=../admin dev',
+          'BROWSER=none VITE_PSYCHIC_ENV=test VITE_API_URL=http://localhost:${DEV_SERVER_PORT:-7778} yarn --cwd=../admin dev',
         )
       })
     })
@@ -227,7 +227,7 @@ describe('PackagejsonBuilder', () => {
         const res = await PackagejsonBuilder.buildAPI('howyadoin', options)
         expect(JSON.parse(res).scripts['admin']).toEqual('npm run --prefix=../admin dev -- --port 3001')
         expect(JSON.parse(res).scripts['admin:fspec']).toEqual(
-          'BROWSER=none VITE_PSYCHIC_ENV=test npm run --prefix=../admin dev --',
+          'BROWSER=none VITE_PSYCHIC_ENV=test VITE_API_URL=http://localhost:${DEV_SERVER_PORT:-7778} npm run --prefix=../admin dev --',
         )
       })
     })
@@ -238,7 +238,7 @@ describe('PackagejsonBuilder', () => {
         const res = await PackagejsonBuilder.buildAPI('howyadoin', options)
         expect(JSON.parse(res).scripts['internal']).toEqual('yarn --cwd=../internal next dev --port 3002')
         expect(JSON.parse(res).scripts['internal:fspec']).toEqual(
-          'BROWSER=none NEXT_PUBLIC_PSYCHIC_ENV=test NEXT_DIST_DIR=.next-fspec yarn --cwd=../internal next dev',
+          'BROWSER=none NEXT_PUBLIC_PSYCHIC_ENV=test NEXT_PUBLIC_API_URL=http://localhost:${DEV_SERVER_PORT:-7778} NEXT_DIST_DIR=.next-fspec yarn --cwd=../internal next dev',
         )
       })
     })
@@ -253,7 +253,7 @@ describe('PackagejsonBuilder', () => {
         const res = await PackagejsonBuilder.buildAPI('howyadoin', options)
         expect(JSON.parse(res).scripts['internal']).toEqual('npm run --prefix=../internal dev -- --port 3002')
         expect(JSON.parse(res).scripts['internal:fspec']).toEqual(
-          'BROWSER=none NEXT_PUBLIC_PSYCHIC_ENV=test NEXT_DIST_DIR=.next-fspec npm run --prefix=../internal dev --',
+          'BROWSER=none NEXT_PUBLIC_PSYCHIC_ENV=test NEXT_PUBLIC_API_URL=http://localhost:${DEV_SERVER_PORT:-7778} NEXT_DIST_DIR=.next-fspec npm run --prefix=../internal dev --',
         )
       })
     })
@@ -264,7 +264,7 @@ describe('PackagejsonBuilder', () => {
         const res = await PackagejsonBuilder.buildAPI('howyadoin', options)
         expect(JSON.parse(res).scripts['internal']).toEqual('yarn --cwd=../internal dev --port 3002')
         expect(JSON.parse(res).scripts['internal:fspec']).toEqual(
-          'BROWSER=none NUXT_BUILD_DIR=.nuxt-fspec yarn --cwd=../internal dev --strictPort',
+          'BROWSER=none NUXT_PUBLIC_API_URL=http://localhost:${DEV_SERVER_PORT:-7778} NUXT_BUILD_DIR=.nuxt-fspec yarn --cwd=../internal dev --strictPort',
         )
       })
     })
@@ -279,7 +279,7 @@ describe('PackagejsonBuilder', () => {
         const res = await PackagejsonBuilder.buildAPI('howyadoin', options)
         expect(JSON.parse(res).scripts['internal']).toEqual('npm run --prefix=../internal dev -- --port 3002')
         expect(JSON.parse(res).scripts['internal:fspec']).toEqual(
-          'BROWSER=none NUXT_BUILD_DIR=.nuxt-fspec npm run --prefix=../internal dev -- --strictPort',
+          'BROWSER=none NUXT_PUBLIC_API_URL=http://localhost:${DEV_SERVER_PORT:-7778} NUXT_BUILD_DIR=.nuxt-fspec npm run --prefix=../internal dev -- --strictPort',
         )
       })
     })
@@ -290,7 +290,7 @@ describe('PackagejsonBuilder', () => {
         const res = await PackagejsonBuilder.buildAPI('howyadoin', options)
         expect(JSON.parse(res).scripts['internal']).toEqual('yarn --cwd=../internal dev --port 3002')
         expect(JSON.parse(res).scripts['internal:fspec']).toEqual(
-          'BROWSER=none VITE_PSYCHIC_ENV=test yarn --cwd=../internal dev',
+          'BROWSER=none VITE_PSYCHIC_ENV=test VITE_API_URL=http://localhost:${DEV_SERVER_PORT:-7778} yarn --cwd=../internal dev',
         )
       })
     })
@@ -305,7 +305,7 @@ describe('PackagejsonBuilder', () => {
         const res = await PackagejsonBuilder.buildAPI('howyadoin', options)
         expect(JSON.parse(res).scripts['internal']).toEqual('npm run --prefix=../internal dev -- --port 3002')
         expect(JSON.parse(res).scripts['internal:fspec']).toEqual(
-          'BROWSER=none VITE_PSYCHIC_ENV=test npm run --prefix=../internal dev --',
+          'BROWSER=none VITE_PSYCHIC_ENV=test VITE_API_URL=http://localhost:${DEV_SERVER_PORT:-7778} npm run --prefix=../internal dev --',
         )
       })
     })
