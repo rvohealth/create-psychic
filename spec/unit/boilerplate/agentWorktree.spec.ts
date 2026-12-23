@@ -526,6 +526,22 @@ esac
         expect(status).toBe(0)
       })
 
+      it('copies from another worktree only the env files the main checkout lacks', () => {
+        write(path.join(app, 'api', '.env.local'), 'LOCAL=old\n')
+        expect(run('other').status).toBe(0)
+        const other = path.join(root, 'app-other')
+        write(path.join(other, 'api', '.env.development'), 'ONLY=other\n')
+        fs.appendFileSync(path.join(app, 'api', '.env'), 'ADDED=later\n')
+        write(path.join(app, 'api', '.env.local'), 'LOCAL=new\n')
+        fs.rmSync(path.join(app, 'api', '.env.test'))
+
+        expect(run('feature').status).toBe(0)
+        expect(read(worktree, 'api', '.env')).toContain('ADDED=later')
+        expect(read(worktree, 'api', '.env.local')).toEqual('LOCAL=new\n')
+        expect(read(worktree, 'api', '.env.test')).toContain("DB_NAME='wt_feature__app_test'")
+        expect(read(worktree, 'api', '.env.development')).toEqual('ONLY=other\n')
+      })
+
       it("drops the test database's numbered copies, but not a dated copy of the development database", () => {
         expect(run('feature').status).toBe(0)
         const snapshot = 'wt_feature__app_development_20261223'

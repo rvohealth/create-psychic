@@ -62,8 +62,8 @@ async function create() {
   if (exists) throw new Error(describeExisting(directory))
   if (earlier) throw new Error(`${name} was not torn down. First run: ${again} teardown`)
 
-  const source = envSource()
-  const databases = planDatabases(source)
+  const testSource = testEnvSource()
+  const databases = planDatabases(testSource)
   const { path, ...record } = await reserve({ main, name, directory, branch, databases })
   const { env } = record
   try {
@@ -78,7 +78,7 @@ async function create() {
   try {
     // An exported variable beats the env files, here and in the shell opened below.
     for (const key of Object.values(env).flatMap(Object.keys)) delete process.env[key]
-    copyEnvFiles(source, directory, env)
+    copyEnvFiles(testSource, directory, env)
     const complete = copyDevelopmentDatabases(databases)
 
     for (const app of [API, ...FRONT_ENDS])
@@ -120,19 +120,23 @@ function describeExisting(directory) {
   return `${directory} already exists, on ${listed.branch ?? 'no branch'}, ${behind} commit(s) behind ${main}.\n  To use it as it is: cd ${directory}\n  To start over: ${again} teardown && ${again}`
 }
 
-// The main checkout, or the first worktree with both files when it has lost one.
-function envSource() {
+// The main checkout, or the first worktree with a test env file when it has lost its own.
+function testEnvSource() {
   const names = (path, file) => Object.keys(readEnv(join(path, file))).some(key => key.endsWith('DB_NAME'))
   if (!names(main, DEV_ENV))
     throw new Error(`${join(main, DEV_ENV)} is missing or has no DB_NAME, the development database to copy.`)
-  const source = worktrees().find(({ path }) => names(path, DEV_ENV) && names(path, TEST_ENV))
+  const source = worktrees().find(({ path }) => names(path, TEST_ENV))
   if (!source)
     throw new Error(`${join(main, TEST_ENV)} is missing or has no DB_NAME, and no worktree has a copy.`)
   return source.path
 }
 
-function copyEnvFiles(source, directory, env) {
-  for (const file of envFiles(source)) {
+// Files the main checkout has come from it, so that none is out of date. The rest come from testSource.
+function copyEnvFiles(testSource, directory, env) {
+  const sources = {}
+  for (const checkout of [testSource, main]) for (const file of envFiles(checkout)) sources[file] = checkout
+  sources[TEST_ENV] = testSource // main's may be there without a DB_NAME
+  for (const [file, source] of Object.entries(sources)) {
     fs.mkdirSync(dirname(join(directory, file)), { recursive: true })
     fs.copyFileSync(join(source, file), join(directory, file))
   }
@@ -516,11 +520,11 @@ function databaseName(name, source) {
 }
 
 // Every *DB_NAME in the env files with the name its copy gets, checked before anything is created.
-function planDatabases(source) {
+function planDatabases(testSource) {
   const made = records().flatMap(record => record.databases)
   const databases = [
     [DEV_ENV, main],
-    [TEST_ENV, source],
+    [TEST_ENV, testSource],
   ].flatMap(([file, checkout]) => {
     const env = readEnv(join(checkout, file))
     const { DB_HOST: host, DB_PORT: port } = { ...env, ...process.env }
