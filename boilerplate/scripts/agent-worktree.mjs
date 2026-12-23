@@ -185,8 +185,8 @@ function teardown() {
   if (exists) beforeTeardown(directory)
   const tip = checkNothingIsLost(directory, branch)
   if (exists) saveEnv(directory, managed)
+  if (exists) removeDirectory(directory) // first, because git can still refuse
   for (const database of databases()) drop(database)
-  if (exists) removeDirectory(directory)
   git('worktree', 'prune')
   if (tip) deleteBranch(branch, tip)
   if (record) fs.rmSync(record.path, { force: true })
@@ -339,7 +339,9 @@ function drop({ file, name, ...server }) {
       failure = error
     }
   }
-  throw new Error(`${failure.stderr || failure.message}\nNot everything was removed. Run this again.`)
+  throw new Error(
+    `${failure.stderr || failure.message}\nNot every database was removed. To finish: cd ${main} && ${again} ${action}`,
+  )
 }
 
 function removeDirectory(directory) {
@@ -347,7 +349,9 @@ function removeDirectory(directory) {
     run('git', ['worktree', 'remove', ...(discard ? ['--force'] : []), directory])
   } catch (error) {
     if (worktreeAt(directory))
-      throw new Error(`${error.message}\nIts databases are gone, its files are not. Run this again.`)
+      throw new Error(
+        `${error.message}\nIts files and databases are still there. Fix what git reports above, or if nothing in it, submodules included, is worth keeping: ${again} teardown --discard`,
+      )
     // git had accepted the removal, but something was still writing there, such as a dev server.
     fs.rmSync(directory, { recursive: true, force: true, maxRetries: 5 })
   }

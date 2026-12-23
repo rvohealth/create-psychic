@@ -345,11 +345,13 @@ esac
     // Stand-ins for Postgres's tools and pnpm, which these specs do not reach, keep a list of databases.
     describe('databases', () => {
       let clone: string
+      let failingDrop: string
       let failingDump: string
       let together: string
 
       beforeEach(() => {
         clone = path.join(root, 'clone', 'app')
+        failingDrop = path.join(root, 'failing-drop')
         failingDump = path.join(root, 'failing-dump')
         together = path.join(root, 'together')
         write(path.join(root, 'databases'), 'app_development\n')
@@ -389,7 +391,7 @@ case "\${0##*/}" in
     fi
     cat databases ;;
   createdb) ! grep -qx "$last" databases && echo "$last" >> databases ;;
-  dropdb) grep -vx "$last" databases > "databases.$$"; mv "databases.$$" databases ;;
+  dropdb) [ ! -e failing-drop ] || exit 1; grep -vx "$last" databases > "databases.$$"; mv "databases.$$" databases ;;
   pg_dump) [ ! -e failing-dump ] ;;
   pnpm) [ "$1" = install ] || echo "$DB_NAME" >> databases ;;
 esac
@@ -448,6 +450,44 @@ esac
 
         expect(run('feature', 'teardown').status).toBe(0)
         expect(databases()).toEqual(['app_development', snapshot])
+      })
+
+      it('keeps the databases when git refuses to remove the worktree, as it does for a submodule', () => {
+        const library = path.join(root, 'library')
+        git(root, 'init', '--quiet', library)
+        commit(library, 'init')
+        const submodule = ['-c', 'protocol.file.allow=always', 'submodule', '--quiet']
+        git(app, ...submodule, 'add', library, 'library')
+        commit(app, 'submodule')
+        expect(run('feature').status).toBe(0)
+        git(worktree, ...submodule, 'update', '--init')
+
+        const { status, stderr } = run('feature', 'teardown')
+        expect(databases()).toEqual(created)
+        expect(status).toBe(1)
+        expect(stderr).toContain('feature teardown --discard')
+        expect(fs.existsSync(worktree)).toBe(true)
+        expect(reservations()).toHaveLength(1)
+
+        expect(run('feature', 'teardown', '--discard').status).toBe(0)
+        expect(databases()).toEqual(['app_development'])
+        expect(fs.existsSync(worktree)).toBe(false)
+      })
+
+      it('drops the databases when run again after Postgres refused to', () => {
+        expect(run('feature').status).toBe(0)
+        write(failingDrop, '')
+        const { status, stderr } = run('feature', 'teardown')
+        expect(status).toBe(1)
+        expect(stderr).toContain(`cd ${app} && `)
+        expect(fs.existsSync(worktree)).toBe(false)
+        expect(databases()).toEqual(created)
+        fs.rmSync(failingDrop)
+
+        expect(run('feature', 'teardown').status).toBe(0)
+        expect(databases()).toEqual(['app_development'])
+        expect(reservations()).toHaveLength(0)
+        expect(git(app, 'branch', '--list', 'agent/feature')).toEqual('')
       })
     })
   })
