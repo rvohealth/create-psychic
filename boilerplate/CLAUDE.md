@@ -27,6 +27,7 @@ Run `{{PM}} install` inside **each directory that has a `package.json`** — `ap
 - `{{PM}} uspec`, `{{PM}} fspec`, `{{PM}} fspec:visible` — unit specs, headless feature specs, and feature specs with a visible browser. Feature specs drive the front-end apps.
 - `{{PM}} web:dev`, `{{PM}} worker:dev`, `{{PM}} ws:dev` — API web server, background worker, and websocket server.
 - **Front-end dev servers also launch from `api/`.** Generated projects include wrapper scripts — typically `{{PM}} client`, `{{PM}} admin`, `{{PM}} internal` (and a `:fspec` variant of each used by feature specs) — that run `{{PM_CWD}}=../<name> next dev`. **Do not `cd` into a front-end directory to start it.**
+- Front-end code reads the API's URL from `VITE_API_URL` (React, Vue), `NEXT_PUBLIC_API_URL` (Next.js) or `useRuntimeConfig().public.apiUrl` (Nuxt), never a hardcoded one. Feature specs set it; see "The API's URL in front ends" in `README.md` for development.
 - `{{PM}} console` — Psychic REPL.
 - `{{PM}} build`, `{{PM}} build:spec` — production and spec/type-check builds.
 - `{{PM}} format`, `{{PM}} lint` — prettier write, and eslint + prettier check. Run `{{PM}} format` before committing.
@@ -34,6 +35,10 @@ Run `{{PM}} install` inside **each directory that has a `package.json`** — `ap
 **From a front-end directory — rare:**
 
 Only the scripts defined in that directory's own `package.json` (e.g. `{{PM}} dev`, `{{PM}} build`, `{{PM}} lint`). Day-to-day work rarely needs these; the `api/` wrapper scripts above handle dev server startup.
+
+## Parallel worktrees
+
+To work on a feature in its own git worktree, run `scripts/agent-worktree.mjs <name>` from the project root, not `git worktree add`: it also sets up the worktree's databases, feature-spec ports and env files, and prints the directory to work in. `scripts/agent-worktree.mjs <name> teardown` removes it all, and stops if that would lose work. Add `--discard` only when the user has agreed to delete that work. Limits and details: "Parallel worktrees" in the root `README.md`.
 
 ## Front-end datetime handling
 

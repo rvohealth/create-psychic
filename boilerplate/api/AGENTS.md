@@ -40,6 +40,10 @@ The skill is also typically already installed at `.agents/skills/psychic-skill/`
 
 To update: `cd <skill-dir> && git fetch origin && git reset --hard origin/main && ./setup`.
 
+## Parallel worktrees
+
+To work on a feature in its own git worktree, run `scripts/agent-worktree.mjs <name>` from the repository root, not `git worktree add`: it also sets up the worktree's databases, feature-spec ports and env files, and prints the directory to work in. `scripts/agent-worktree.mjs <name> teardown` removes it all, and stops if that would lose work. Add `--discard` only when the user has agreed to delete that work. Limits and details: "Parallel worktrees" in the root `README.md`.
+
 ## Security — don't weaken the supply-chain hardening
 
 This app ships install-time supply-chain hardening (dependency build-script
