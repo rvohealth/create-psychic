@@ -29,4 +29,10 @@ describe('boilerplate/api/src/conf/initializers/workers.ts', () => {
 
     expect(initializer).toMatch(/^ {2}workersApp\.set\('shutdownTimeoutMs', 25000\)$/m)
   })
+
+  it('lets only methods marked @Backgroundable run as background jobs', () => {
+    const initializer = readBoilerplateWorkersInitializer()
+
+    expect(initializer).toMatch(/^ {2}workersApp\.set\('requireBackgroundableDecorator', true\)$/m)
+  })
 })

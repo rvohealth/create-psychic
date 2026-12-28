@@ -141,6 +141,15 @@ function initializeWorkers(workersApp: PsychicAppWorkers) {
   // long jobs more time, raise the platform's kill timer first, then this.
   workersApp.set('shutdownTimeoutMs', 25000)
 
+  // Only methods marked `@Backgroundable()`, from @rvoh/psychic-workers, can run as background
+  // jobs. Backgrounding or scheduling any other method throws, and a worker refuses to run it.
+  // This catches a method backgrounded by mistake. It also limits what someone who can write to
+  // the app's Redis can run to the marked methods, though still with any arguments, so keep
+  // Redis private.
+  // A marked method is passed only its own arguments. To receive its job too, as its last
+  // argument, mark it `@Backgroundable({ jobParam: true })`.
+  workersApp.set('requireBackgroundableDecorator', true)
+
   // ******
   // HOOKS:
   // ******

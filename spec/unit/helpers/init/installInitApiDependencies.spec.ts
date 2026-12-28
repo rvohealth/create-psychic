@@ -27,4 +27,15 @@ describe('installInitApiDependencies', () => {
 
     expect(vi.mocked(sspawn)).toHaveBeenNthCalledWith(2, expect.stringMatching(/ @types\/node@\^26\.6\.3 /))
   })
+
+  // An older release throws at boot, because it does not know the `requireBackgroundableDecorator`
+  // setting that the copied workers initializer sets. The range is the one the template installs.
+  it('installs a psychic-workers release that has every setting the initializer sets', async () => {
+    await installInitApiDependencies({ ...initPsychicAppDefaults(), workers: true })
+
+    expect(vi.mocked(sspawn)).toHaveBeenNthCalledWith(
+      1,
+      expect.stringMatching(/ @rvoh\/psychic-workers@\^2\.12\.0 /),
+    )
+  })
 })
