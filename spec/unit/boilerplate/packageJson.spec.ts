@@ -37,8 +37,8 @@ describe('boilerplate/api/package.json', () => {
     ['@rvoh/psychic', [3, 18, 0]],
     // the first release that closes the race between the template's `ws:connect` await and `Ws.register`
     ['@rvoh/psychic-websockets', [3, 5, 3]],
-    // the first release with the `shutdownTimeoutMs` setting the workers initializer sets
-    ['@rvoh/psychic-workers', [2, 11, 0]],
+    // the first release with the `requireBackgroundableDecorator` setting the workers initializer sets
+    ['@rvoh/psychic-workers', [2, 12, 0]],
     // psychic-workers' BullMQ 6 peer floor; BullMQ 6 also drops the deprecated cron-parser 4
     ['bullmq', [6, 7, 4]],
     // the ioredis major `init` installs, so `new` and `init` give the same one

@@ -2,7 +2,7 @@ import '#conf/loadEnv.js'
 
 import initializePsychicApp from '#conf/system/initializePsychicApp.js'
 import { PsychicApp } from '@rvoh/psychic'
-import { background } from '@rvoh/psychic-workers'
+import { background, PsychicAppWorkers } from '@rvoh/psychic-workers'
 
 /**
  * Provides an exception class which can be thrown when
@@ -15,6 +15,8 @@ async function startBackgroundWorkers() {
 
   PsychicApp.log('STARTING WORKERS...')
 
+  // Schedule jobs here, before `background.work()`. Scheduling a method that is not marked
+  // `@Backgroundable()` throws, and the process then stops before it has taken any job.
   background.work()
 
   background.workers.forEach(worker => {
@@ -104,10 +106,22 @@ worker.id: ${worker.id}`,
 
 // NOTE: no uncaughtException/unhandledRejection handlers here; background.work()
 // installs its own, which log, gracefully shut down, and exit nonzero.
-startBackgroundWorkers().catch((err: unknown) => {
+startBackgroundWorkers().catch(async (err: unknown) => {
   // the configured logger may not exist yet when startup fails,
   // so fall back to console
   // eslint-disable-next-line no-console
   console.error('Failed to start background workers:', err)
+
+  // Jobs may already be running. They get time to finish, and one that does not is moved back
+  // to its queue. Exiting at once would leave them to stall.
+  try {
+    // exit on time even if the shutdown below hangs
+    setTimeout(() => process.exit(1), PsychicAppWorkers.getOrFail().shutdownTimeoutMs)
+
+    await background.shutdown()
+  } catch (shutdownErr) {
+    // eslint-disable-next-line no-console
+    console.error('Failed to shut down cleanly:', shutdownErr)
+  }
   process.exit(1)
 })
