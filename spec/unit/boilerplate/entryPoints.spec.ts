@@ -40,6 +40,8 @@ describe('boilerplate entry points (src/main.ts, src/worker.ts, src/ws.ts)', () 
 
       const steps = [
         "console.error('Failed to start background workers:', err)",
+        // reading the setting throws when start-up fails before the workers plugin is set up
+        '\n  try {\n',
         'setTimeout(() => process.exit(1), ',
         'await background.shutdown()',
         '\n  process.exit(1)\n',
@@ -49,14 +51,12 @@ describe('boilerplate entry points (src/main.ts, src/worker.ts, src/ws.ts)', () 
       expect(steps).toEqual([...steps].sort((a, b) => a - b))
     })
 
-    it('exits within the shutdown time the workers initializer sets, even if the shutdown hangs', () => {
-      const shutdownTimeoutMs = /set\('shutdownTimeoutMs', (\d+)\)/.exec(
-        readBoilerplateEntryPoint('conf/initializers/workers.ts'),
-      )?.[1]
-
-      expect(shutdownTimeoutMs).toBeDefined()
-      expect(readBoilerplateEntryPoint('worker.ts')).toContain(
-        `setTimeout(() => process.exit(1), ${shutdownTimeoutMs})`,
+    // A number copied here would end running jobs early in an app that raises its shutdown time.
+    it("exits within the app's own shutdownTimeoutMs, even if the shutdown hangs", () => {
+      const worker = readBoilerplateEntryPoint('worker.ts')
+      expect(worker).toContain("import { background, PsychicAppWorkers } from '@rvoh/psychic-workers'")
+      expect(worker).toContain(
+        'setTimeout(() => process.exit(1), PsychicAppWorkers.getOrFail().shutdownTimeoutMs)',
       )
     })
   })
